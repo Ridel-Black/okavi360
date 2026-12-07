@@ -481,10 +481,10 @@
       const f = floorOf(e), k = el === bands ? kOf(e) : null;
       if (!f) { setHover(null); return; }
       if (coarse && (state.hover !== f || state.hoverK !== k)) { setHover(f, k); return; }
-      enterFloor(f, k);
+      enterFloor(f);   // on arrive sur le plan : c'est le visiteur qui choisit son appartement
     });
   }
-  $('#ftEnter').addEventListener('click', () => state.hover && enterFloor(state.hover, state.hoverK));
+  $('#ftEnter').addEventListener('click', () => state.hover && enterFloor(state.hover));
 
   // ---------- rotation de la tour ----------
   const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => res(i)); i.onerror = () => res(i); i.src = src; });
@@ -763,17 +763,20 @@
     if (k) f.el.querySelector(`[data-k="${k}"]`)?.classList.add('hot');
     await wait(reduce ? 0 : 420);
     // la caméra plonge sur l'étage choisi (pas sur l'immeuble entier) : l'étage allumé remplit l'écran
+    // un seul mouvement continu (plongée + léger élan final) : pas de reprise ni d'arrêt au milieu
     const t = fitRect(floorCrop(f.n, SMALL ? 560 : 430), frameRect());
-    setT(towerPlane, t, reduce ? 0 : 1600, EASE_OPEN); currentTower = t;
+    const zx = innerWidth / 2, zy = innerHeight / 2;
+    const t2 = { s: t.s * 1.08, tx: zx - (zx - t.tx) * 1.08, ty: zy - (zy - t.ty) * 1.08 };
+    setT(towerPlane, t2, reduce ? 0 : 2300, EASE_OPEN); currentTower = t;
     await wait(reduce ? 0 : 1300);
-    await Promise.all([flDecoded, clipReady]);
+    await flDecoded;
+    // la vidéo est préchargée dès l'ouverture du site ; si le réseau est lent, on ne l'attend pas (fondu direct)
+    const clipOk = await Promise.race([clipReady, wait(150).then(() => false)]);
     if (ph) { state.apt = '01'; RLIST = roomsFor('P'); buildAptUI(); } else buildFloorUI(f.n);
     // 2) le film démarre en fondu pendant que la caméra finit sa course : les étages du dessus s'envolent
     const c = CLIPS.floor;
     let played = false;
-    if (c && !reduce) {
-      const cx = innerWidth / 2, cy = innerHeight / 2;
-      setT(towerPlane, { s: t.s * 1.08, tx: cx - (cx - t.tx) * 1.08, ty: cy - (cy - t.ty) * 1.08 }, 700, 'var(--ease-out)');
+    if (c && !reduce && clipOk) {
       played = await playClipFade(c.src, c.rate, 420, () => hide(towerLayer));
     }
     f.el.classList.remove('lit');
@@ -1690,4 +1693,13 @@
   lensify($('.caps'), '[aria-current="true"]');
   lensify($('.mode'), '[aria-pressed="true"]');
   lensify($('#filter'), '[aria-pressed="true"]');
+
+  // Préchargement discret dès que la tour est affichée : le premier clic sur un étage ou une porte
+  // ne doit jamais attendre le réseau (sinon le zoom « cale »).
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1200));
+  idle(() => {
+    armClip(CLIPS.floor?.src); preload('assets/floor.jpg');
+    setTimeout(() => { warm(CLIPS.floor?.rev); warm(CLIPS.door?.src); loadPlate(); }, 3000);
+    setTimeout(() => { warm(CLIPS.doorin?.src); preload('assets/apt.jpg'); }, 6000);
+  }, { timeout: 2500 });
 })();
