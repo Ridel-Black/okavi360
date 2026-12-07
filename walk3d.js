@@ -23,7 +23,8 @@
   // 8K sur ordinateur, 6K sur téléphone récent. Les appareils modestes restent en 4K (aucun risque de plantage).
   const MAXTEX = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
   const MEM = navigator.deviceMemory || 8;
-  const HDSUF = !DATA.hd || MAXTEX < 8192 || MEM < 3 ? null : SMALL ? (MEM >= 4 ? '_md' : null) : '_hd';
+  const HDOK = (n) => DATA.hd === true || (DATA.hdl || []).includes(n.id);
+  const HDSUF = !(DATA.hd || (DATA.hdl || []).length) || MAXTEX < 8192 || MEM < 3 ? null : SMALL ? (MEM >= 4 ? '_md' : null) : '_hd';
   let hd = null; // { n, tex } : une seule vue fine à la fois en mémoire
 
   // ---------- shaders
@@ -126,7 +127,7 @@
   // remplace la vue actuelle par sa version fine, dès qu'on s'y arrête
   let hdJob = 0;
   async function sharpen(n) {
-    if (!HDSUF || !n || hd?.n === n) return;
+    if (!HDSUF || !n || !HDOK(n) || hd?.n === n) return;
     const job = ++hdJob;
     await new Promise((r) => setTimeout(r, 350));            // on laisse d'abord finir le mouvement
     if (job !== hdJob || cur !== n || busy) return;
@@ -387,7 +388,7 @@
     const n = nodeForRoom(roomId);
     if (!n) return;
     load(n).catch(() => {});
-    if (HDSUF) fetch(BASE + n.id + HDSUF + '.jpg').catch(() => {});
+    if (HDSUF && HDOK(n)) fetch(BASE + n.id + HDSUF + '.jpg').catch(() => {});
   }
   function stop() { live = false; cv.classList.remove('on'); hover = null; }
   // Chemin le plus court d'un point à l'autre en passant par les points reliés (Dijkstra sur les distances)
