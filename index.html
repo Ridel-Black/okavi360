@@ -11,7 +11,7 @@
 <link rel="preload" href="assets/fonts/Gambarino-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Switzer-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
-<link rel="stylesheet" href="style.css?v=1207s">
+<link rel="stylesheet" href="style.css?v=1207t">
 </head>
 <body>
 <div id="app" data-view="tower" data-mode="night" data-side="a" data-clean="1">
@@ -37,6 +37,12 @@
       <div class="dots" id="floorDots"></div>
     </div>
   </section>
+  <!-- tourner la maquette de l'étage pour voir les appartements de derrière -->
+  <div class="spin-bar lq" id="spinBar" hidden>
+    <button type="button" class="round" id="spinL" aria-label="Tourner l'étage vers la gauche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5"/></svg></button>
+    <span>Tourner l’étage <small>ou glissez la maquette</small></span>
+    <button type="button" class="round" id="spinR" aria-label="Tourner l'étage vers la droite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5 15 12l-5.5 5.5"/></svg></button>
+  </div>
 
   <!-- APPARTEMENT (maquette 3D) -->
   <section class="layer doll hidden" id="aptLayer">
@@ -184,10 +190,10 @@
   <div id="cursor" aria-hidden="true"></div>
   <div class="disclaimer">Démonstration. Rendus 3D du promoteur ; maquettes et porte recréées en 3D d’après la brochure ; vues 360° simulées à partir de photos classiques ; seconde façade simulée ; disponibilités fictives. Prix et disponibilité à confirmer auprès de Modern Construction.</div>
 </div>
-<script src="assets/dots.js?v=1207s"></script>
-<script src="assets/clips.js?v=1207s"></script>
-<script src="assets/nodes/nodes.js?v=1207s"></script>
-<script src="walk3d.js?v=1207s"></script>
-<script src="app.js?v=1207s"></script>
+<script src="assets/dots.js?v=1207t"></script>
+<script src="assets/clips.js?v=1207t"></script>
+<script src="assets/nodes/nodes.js?v=1207t"></script>
+<script src="walk3d.js?v=1207t"></script>
+<script src="app.js?v=1207t"></script>
 </body>
 </html>

@@ -604,3 +604,16 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
   [data-view]:not([data-view="tower"]) .b-icon { height: 50px; }
   [data-view]:not([data-view="tower"]) .b-name { font-size: 20px; }
 }
+
+/* ---------- tourner la maquette de l'étage ---------- */
+.spin-bar { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;
+  display: flex; align-items: center; gap: 14px; padding: 8px 10px; border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity .5s ease; }
+.spin-bar span { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #f3e6dc; white-space: nowrap; text-align: center; line-height: 1.25; }
+.spin-bar small { display: block; font-size: 10px; letter-spacing: .06em; text-transform: none; opacity: .65; }
+.spin-bar .round { width: 42px; height: 42px; }
+.spin-bar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#app[data-view="floor"] .spin-bar:not([hidden]) { opacity: 1; pointer-events: auto; }
+#floorLayer { touch-action: pan-y; }
+#floorLayer.spinning { cursor: grabbing; }
+#floorLayer.spinning .dots { pointer-events: none; }
+@media (max-width: 760px) { .spin-bar { gap: 8px; bottom: calc(84px + env(safe-area-inset-bottom)); } .spin-bar span { font-size: 11px; } }

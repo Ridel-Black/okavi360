@@ -16,6 +16,8 @@
   cv.id = 'walk3d'; cv.setAttribute('aria-label', 'Visite : glissez pour regarder, cliquez au sol pour avancer');
   const gl = cv.getContext('webgl', { antialias: true, alpha: false, premultipliedAlpha: false });
   if (!gl) return;
+  // dérivées dans le shader : repérer les triangles étirés (bords des meubles, cadres de porte) pendant qu'on avance
+  const DER = !!gl.getExtension('OES_standard_derivatives');
 
   // ---------- shaders
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(o)); return o; };
@@ -24,8 +26,13 @@
   // et projection correcte pendant le déplacement
   const PM = prog(
     'attribute vec3 pos;uniform mat4 vp;varying vec3 wp;void main(){wp=pos;gl_Position=vp*vec4(pos,1.);}',
-    `precision highp float;varying vec3 wp;uniform vec3 ctr;uniform sampler2D tex;uniform float alpha;uniform float lift;
-     void main(){vec3 d=normalize(wp-ctr);float u=atan(d.x,d.y)/6.2831853+.5;float v=.5-asin(clamp(d.z,-1.,1.))/3.1415927;
+    (DER ? '#extension GL_OES_standard_derivatives : enable\n' : '') +
+    `precision highp float;varying vec3 wp;uniform vec3 ctr;uniform sampler2D tex;uniform float alpha;uniform float lift;uniform float cut;
+     void main(){vec3 r=wp-ctr;float dl=length(r);vec3 d=r/dl;` +
+    // un triangle « étiré » change beaucoup de distance pour un tout petit changement de direction vu du point de prise de vue :
+    // c'est le raccord entre un objet et le fond. Vu d'ailleurs, il fait une traînée : on le retire, l'autre vue le remplace.
+    (DER ? `if(cut>.5){float rd=length(vec2(dFdx(dl),dFdy(dl)))/dl;float ad=length(vec2(length(dFdx(d)),length(dFdy(d))));if(rd>ad*16.)discard;}` : '') +
+    `float u=atan(d.x,d.y)/6.2831853+.5;float v=.5-asin(clamp(d.z,-1.,1.))/3.1415927;
      vec3 c=texture2D(tex,vec2(u,v)).rgb;gl_FragColor=vec4(c*lift,alpha);}`);
   const PD = prog(
     'attribute vec2 q;uniform mat4 vp;uniform vec3 c;uniform float r;varying vec2 l;void main(){l=q;gl_Position=vp*vec4(c+vec3(q*r,0.),1.);}',
@@ -33,11 +40,11 @@
      void main(){float d=length(l);if(d>1.)discard;float ring=smoothstep(.74,.8,d)*(1.-smoothstep(.93,1.,d));
      float al=max(ring,fill*(1.-smoothstep(.7,.8,d)));gl_FragColor=vec4(1.,1.,1.,al*a);}`);
   const L = (p, n) => gl.getUniformLocation(p, n);
-  const U = { vp: L(PM, 'vp'), ctr: L(PM, 'ctr'), tex: L(PM, 'tex'), alpha: L(PM, 'alpha'), lift: L(PM, 'lift'), dvp: L(PD, 'vp'), dc: L(PD, 'c'), dr: L(PD, 'r'), da: L(PD, 'a'), dfill: L(PD, 'fill') };
+  const U = { vp: L(PM, 'vp'), ctr: L(PM, 'ctr'), tex: L(PM, 'tex'), alpha: L(PM, 'alpha'), lift: L(PM, 'lift'), cut: L(PM, 'cut'), dvp: L(PD, 'vp'), dc: L(PD, 'c'), dr: L(PD, 'r'), da: L(PD, 'a'), dfill: L(PD, 'fill') };
   const aPos = gl.getAttribLocation(PM, 'pos'), aQ = gl.getAttribLocation(PD, 'q');
 
   // ---------- grille sphérique (indices communs à tous les points)
-  const GW = SMALL ? 96 : 160, GH = SMALL ? 48 : 80;
+  const GW = SMALL ? 128 : 256, GH = SMALL ? 64 : 128;   // maillage fin : les objets gardent leur forme quand on avance
   const idx = [];
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
     const a = j * (GW + 1) + i, b = a + 1, c = a + GW + 1, d = c + 1;
@@ -140,9 +147,9 @@
   }
 
   // ---------- dessin
-  function drawNode(n, alpha, M, lift = 1) {
+  function drawNode(n, alpha, M, lift = 1, cut = 0) {
     gl.useProgram(PM);
-    gl.uniformMatrix4fv(U.vp, false, M); gl.uniform3fv(U.ctr, n.p); gl.uniform1i(U.tex, 0); gl.uniform1f(U.lift, lift);
+    gl.uniformMatrix4fv(U.vp, false, M); gl.uniform3fv(U.ctr, n.p); gl.uniform1i(U.tex, 0); gl.uniform1f(U.lift, lift); gl.uniform1f(U.cut, cut);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, n.tex);
     gl.bindBuffer(gl.ARRAY_BUFFER, n.vbo); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
@@ -168,8 +175,17 @@
     gl.viewport(0, 0, cv.width, cv.height);
     gl.clearColor(0.05, 0.04, 0.035, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    drawNode(cur, 1, M);
-    if (nxt?.tex && mix > 0) { gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, M); }
+    if (nxt?.tex && DER) {
+      // 1) fond complet : la vue d'arrivée, c'est elle qui voit ce que les meubles cachaient au départ
+      drawNode(nxt, 1, M);
+      // 2) la vue de départ sans ses parties étirées (raccords meuble/fond), 3) l'arrivée qui se fond par-dessus
+      gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(cur, 1, M, 1, 1);
+      if (mix > 0) { gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, M, 1, 1); }
+    } else if (nxt?.tex && mix > 0) {
+      drawNode(cur, 1, M); gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, M);
+    } else {
+      drawNode(cur, 1, M);
+    }
     gl.disable(gl.DEPTH_TEST);
     if (!busy) {
       // petits ronds au sol : les endroits où l'on peut aller
@@ -402,6 +418,10 @@
     canvas: cv, open, stop, goRoom, has,
     set onArrive(f) { onArrive = f; },
     get live() { return live; }, get node() { return cur; },
+    // contrôle : figer le passage vers le point voisin « id » à la fraction t (0 → 1)
+    async _peek(id, t) { const n = nodes.find((m) => m.id === id); await load(n); const a = cur; busy = true; nxt = n; pos = a.p.map((v, k) => v + (n.p[k] - v) * t); mix = smooth(0.3, 0.72, t); dirty = true; },
+    _release() { busy = false; nxt = null; mix = 0; pos = [...cur.p]; dirty = true; },
+    _ders: DER,
     get view() { return { yaw: +(yaw / D2R).toFixed(1), pitch: +(pitch / D2R).toFixed(1), fov: +fov.toFixed(1), node: cur?.id }; },
   };
 })();

@@ -601,6 +601,41 @@
   const panelOff = () => { panel.classList.remove('on'); panel.setAttribute('aria-hidden', 'true'); };
   const dotsOn = (d) => [...d.dots.children].forEach((x, i) => setTimeout(() => x.classList.add('on'), 110 * i));
   const dotsOff = (d) => [...d.dots.children].forEach((x) => x.classList.remove('on'));
+  // ---------- maquette d'étage qui tourne (24 vues rendues, une tous les 15°) ----------
+  const SPIN = window.SKY_SPIN && window.SKY_SPIN.n ? window.SKY_SPIN : null;
+  let spinI = 0, spinBusy = null;
+  const floorDot = (k) => (SPIN ? SPIN.dots[spinI]?.[k] : null) || DOTS.floor[k];
+  const spinSrc = (i) => (i === 0 ? 'assets/floor.jpg' : `assets/spin/${String(i).padStart(2, '0')}.jpg`);
+  const spinImgs = [];
+  function spinPreload() {
+    if (!SPIN || spinImgs.length) return;
+    for (let i = 0; i < SPIN.n; i++) { const im = new Image(); im.decoding = 'async'; im.src = spinSrc(i); spinImgs.push(im); }
+  }
+  function spinShow(i) {
+    if (!SPIN) return;
+    spinI = ((i % SPIN.n) + SPIN.n) % SPIN.n;
+    FL.img.src = spinSrc(spinI);
+    for (const [k, el] of Object.entries(FL.dotEls || {})) {
+      const p = floorDot(k); if (!p || !el) continue;
+      el.style.left = (p[0] / 100) * IW + 'px'; el.style.top = (p[1] / 100) * IH + 'px';
+    }
+  }
+  // tourne de n crans (15° chacun), image par image, sans à-coup
+  function spinBy(n, ms = 55) {
+    if (!SPIN || !n) return Promise.resolve();
+    const dir = Math.sign(n); let left = Math.abs(n);
+    clearInterval(spinBusy?.t);
+    return new Promise((res) => {
+      const t = setInterval(() => { spinShow(spinI + dir); if (--left <= 0) { clearInterval(t); spinBusy = null; res(); } }, ms);
+      spinBusy = { t };
+    });
+  }
+  // revient à la vue de départ (nécessaire avant les films qui partent de cette vue)
+  function spinHome() {
+    if (!SPIN || spinI === 0) return Promise.resolve();
+    const n = spinI <= SPIN.n / 2 ? -spinI : SPIN.n - spinI;
+    return spinBy(n, 40);
+  }
   function makeDot(d, pos, label, go, cls) {
     const el = document.createElement('div');
     el.className = 'dot' + (cls ? ' ' + cls : '');
@@ -617,7 +652,8 @@
     const items = Object.entries(APTS).map(([k, ch]) => {
       const T = TYPES[ch], off = false, av = isAvail(n, k);
       const label = `${aptNo(n, k)} · ${T.name} · ${av ? 'disponible' : 'réservé'}`;
-      const dot = DOTS.floor[k] ? makeDot(FL, DOTS.floor[k], label, () => atDoor(k), off ? 'off' : av ? '' : 'taken') : null;
+      const dot = DOTS.floor[k] ? makeDot(FL, floorDot(k), label, () => { if (!spinDragged) atDoor(k); }, off ? 'off' : av ? '' : 'taken') : null;
+      (FL.dotEls ||= {})[k] = dot;
       return { label: `Appartement ${aptNo(n, k)} <small>${T.name} · ${T.sf} m² · ${av ? 'disponible' : 'réservé'}</small>`, cls: off ? 'off' : av ? '' : 'taken', dot, go: () => atDoor(k) };
     });
     FL.dots.classList.remove('labels');
@@ -632,6 +668,7 @@
       actions: [{ kind: 'ghost', text: 'Retour à la tour', go: back }, { kind: 'solid', text: 'Visite privée', href: waLink(`Bonjour, je souhaite visiter un appartement au ${n}e étage de SKY 180.`) }],
     });
     $('#cta').href = waLink(`Bonjour, je souhaite une visite privée de SKY 180 (étage ${n}).`);
+    spinPreload();
   }
 
   // Ouverture façon rideau (comme Solenne) : la tour s'écarte au niveau de l'étage choisi,
@@ -733,7 +770,7 @@
   }
   // De l'étage (rendu à l'écran) à la maquette d'un appartement : plongée douce vers son point.
   async function diveFloorToApt(k) {
-    const base = dollRest(), p = DOTS.floor[k] || [50, 50], kz = 2.4;
+    const base = dollRest(), p = floorDot(k) || [50, 50], kz = 2.4;
     const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
     setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, reduce ? 0 : 1000);
     const fr = fitRect(FULL, frameRect());
@@ -839,6 +876,7 @@
     const c = CLIPS.apt;
     let played = false;
     if (c && k === '04' && !reduce) {
+      await spinHome();
       atFrame(FL, 600); await wait(600); await imgReady;
       // l'étage se désintègre morceau par morceau, l'appartement reste
       played = await playClip(c.src, c.rate);
@@ -847,7 +885,7 @@
       atFrame(AP); AP.layer.style.opacity = 1; show(AP.layer); hide(FL.layer); endClip();
     } else {
       await imgReady;
-      const base = dollRest(), p = DOTS.floor[k] || [50, 50], kz = 2.4;
+      const base = dollRest(), p = floorDot(k) || [50, 50], kz = 2.4;
       const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
       setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, reduce ? 0 : 1000);
       const fr = fitRect(FULL, frameRect());
@@ -1343,13 +1381,13 @@
     const num = aptNo(state.floor, k);
     preload(imgFor(RLIST[0], 0)); SFX.load(DOOR_SND); SFX.load(CLICK_SND); armDoorIn();
     loaded(AP.img, aptImgOf(state.floor)).catch?.(() => {}); // la maquette doit être prête pour « Retour à la maquette »
-    const fromFloor = state.view === 'floor' && DOTS.floor[k] && !reduce;
+    const fromFloor = state.view === 'floor' && floorDot(k) && !reduce;
     panelOff(); dotsOff(FL); fillDoorInfo();
     let zoomed = Promise.resolve();
     if (fromFloor) {
       // la caméra plonge sur l'appartement choisi dans le plateau, puis on arrive devant sa porte
       setView('zoom');
-      const base = dollRest(), p = DOTS.floor[k], kz = 3.2;
+      const base = dollRest(), p = floorDot(k), kz = 3.2;
       const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
       setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, 1300, EASE_OPEN);
       zoomed = wait(1000);
@@ -1544,6 +1582,7 @@
       setT(towerPlane, currentTower);
       let played = false;
       if (c?.rev && !reduce) {
+        await spinHome();
         if (!fromPH) { atFrame(FL, 700); await wait(700); }
         played = await playClip(c.rev, 1.25, () => hide(FL.layer));
         if (played) {
@@ -1693,6 +1732,32 @@
   lensify($('.caps'), '[aria-current="true"]');
   lensify($('.mode'), '[aria-pressed="true"]');
   lensify($('#filter'), '[aria-pressed="true"]');
+
+  // Tourner la maquette de l'étage : glisser (souris ou doigt), boutons ◀ ▶, flèches du clavier.
+  let spinDragged = false;
+  if (SPIN) {
+    $('#spinBar').hidden = false;
+    let drag = null;
+    FL.layer.addEventListener('pointerdown', (e) => {
+      if (state.view !== 'floor' || state.busy || e.button > 0) return;
+      drag = { x: e.clientX, i: spinI, id: e.pointerId }; spinDragged = false;
+    });
+    addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const step = Math.max(12, Math.min(26, innerWidth / 55)), dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 6) { spinDragged = true; FL.layer.classList.add('spinning'); }
+      const i = drag.i - Math.round(dx / step);
+      if (i !== spinI) spinShow(i);
+    });
+    const endDrag = () => { if (!drag) return; drag = null; FL.layer.classList.remove('spinning'); setTimeout(() => { spinDragged = false; }, 0); };
+    addEventListener('pointerup', endDrag); addEventListener('pointercancel', endDrag);
+    $('#spinL').addEventListener('click', () => state.view === 'floor' && !state.busy && spinBy(3));
+    $('#spinR').addEventListener('click', () => state.view === 'floor' && !state.busy && spinBy(-3));
+    addEventListener('keydown', (e) => {
+      if (state.view !== 'floor' || state.busy) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); spinBy(1); } else if (e.key === 'ArrowRight') { e.preventDefault(); spinBy(-1); }
+    });
+  }
 
   // Préchargement discret dès que la tour est affichée : le premier clic sur un étage ou une porte
   // ne doit jamais attendre le réseau (sinon le zoom « cale »).
