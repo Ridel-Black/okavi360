@@ -1,0 +1,1693 @@
+(() => {
+  // ---------- données ----------
+  // Repère de la tour : 1607 x 2296 (même rapport que assets/tower.jpg).
+  const TW = 1607, TH = 2296;
+  // Arêtes de la façade : [x, y du haut, y du bas]. Ajouter ?calage à l'adresse pour voir les bandes.
+  const EDGE_A = { lo: [462, 622, 1600], li: [716, 402, 1722], ri: [932, 378, 1752], ro: [1252, 640, 1592] };
+  const mirror = (E) => ({ lo: [TW - E.ro[0], E.ro[1], E.ro[2]], li: [TW - E.ri[0], E.ri[1], E.ri[2]], ri: [TW - E.li[0], E.li[1], E.li[2]], ro: [TW - E.lo[0], E.lo[1], E.lo[2]] });
+  // Deux côtés de la tour. Le second est la même image retournée (simulation, une seule vue existe dans la brochure).
+  const SIDES = {
+    a: { name: 'Façade principale', day: 'assets/tower.jpg', night: 'assets/tower_dusk.jpg', off: 'assets/tower_dusk_off_md.jpg', edge: EDGE_A, cx: 845, faces: [['lo', 'li', ['08', '07']], ['ri', 'ro', ['03', '04']]] },
+    b: { name: 'Façade opposée', day: 'assets/tower_b.jpg', night: 'assets/tower_b_dusk.jpg', off: 'assets/tower_b_dusk_off_md.jpg', edge: mirror(EDGE_A), cx: TW - 845, faces: [['lo', 'li', ['02', '01']], ['ri', 'ro', ['05', '06']]] },
+  };
+  // Petits écrans : images de 1600 px (plus légères, plus fluides). Grands écrans : 2400 px une fois la page prête.
+  const SMALL = Math.min(screen.width, screen.height) < 820;
+  const md = (p) => p.replace('.jpg', '_md.jpg');
+  const pick = (p) => (SMALL || !hiRes ? md(p) : p);
+  let hiRes = false;
+  let EDGE = EDGE_A, TCX = 845;
+  const FLOORS = 19;
+  // Repère des maquettes 3D et des vidéos : 2560 x 1440 (16:9).
+  const IW = 2560, IH = 1440;
+  const DOTS = window.DOTS || { floor: {}, apt: {} };
+  const CLIPS = window.SKY_CLIPS || {};
+  const WA_NUMBER = ''; // numéro WhatsApp du promoteur, ex. 243XXXXXXXXX
+  const waLink = (t) => `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(t)}`;
+
+  const TYPES = {
+    1: { name: '1 chambre', beds: 1, baths: '1', sf: '89,03' },
+    2: { name: '2 chambres', beds: 2, baths: '2 + WC', sf: '151,78' },
+    3: { name: '3 chambres', beds: 3, baths: '3 + WC', sf: '193,90' },
+    P: { name: 'Penthouse duplex', beds: 3, baths: '3 + WC', sf: 'Sur demande' },
+  };
+  // Dernier étage : le penthouse en duplex (double hauteur, escalier, mezzanine), un seul logement.
+  const PH_FLOOR = FLOORS;
+  const typeOf = (n, k) => (n === PH_FLOOR ? 'P' : APTS[k]);
+  const APT_IMG = { P: 'assets/apt_ph.jpg', std: 'assets/apt.jpg' };
+  const aptImgOf = (n) => (n === PH_FLOOR ? APT_IMG.P : APT_IMG.std);
+  const aptTitle = (n, k) => (n === PH_FLOOR ? `Penthouse ${n}01` : `Appartement ${n}${k}`);
+  const APTS = { '01': 2, '02': 3, '03': 2, '04': 2, '05': 1, '06': 1, '07': 2, '08': 2 };
+  const COPY_PH = 'Le dernier étage en duplex : séjour en double hauteur baigné de lumière, escalier sculptural en bois, mezzanine qui domine le salon, suite parentale, chambre à l’étage et salle de bain en pierre.';
+  const COPY = 'Un séjour de 8,63 m ouvert sur un balcon de plus de 10 m, une cuisine fermée avec buanderie, une chambre principale avec dressing et salle de bain, une seconde chambre avec sa salle d’eau.';
+  // Disponibilités FICTIVES pour la démonstration : environ un appartement sur quatre reste libre.
+  const isAvail = (n, k) => {
+    if (n === 12 && k === '04') return true;
+    const h = Math.imul((n * 97 + (+k) * 31 + 11) ^ 0x5bd1e995, 2654435761) >>> 0;
+    return ((h >>> 7) % 100) < 26;
+  };
+  // Filtre par nombre de chambres : 0 = tous les types.
+  let beds = 0;
+  const matches = (k, n) => !beds || (n === PH_FLOOR ? beds === 3 : APTS[k] === beds);
+  const isLit = (n, k) => isAvail(n, k) && matches(k, n);
+  const availCount = (n) => Object.keys(APTS).filter((k) => isLit(n, k)).length;
+
+  // Pièces : img = vues disponibles ; go = passages [pièce, x %] posés au sol dans la photo.
+  // pano = visite 360° (scène 3D de démonstration) ; links = flèches au sol, yaw (°) dans l'image 360.
+  // Démo : les deux chambres montrent la même chambre témoin.
+  const P360 = 'assets/pano/';
+  const CH_LINKS = [{ to: 'salon', yaw: 45 }, { to: 'sdb', yaw: 72 }];
+  const ROOMS = [
+    { id: 'salon', name: 'Salon', sub: 'Séjour · 8,63 × 4,27 m', img: ['r15', 'r14'], go: [['repas', 16], ['ch2', 84]], pano: P360 + 'salon.jpg',
+      links: [{ to: 'repas', yaw: 11 }, { to: 'ch1', yaw: 112 }, { to: 'sdb', yaw: 137 }] },
+    { id: 'repas', name: 'Salle à manger', sub: 'Ouverte sur le séjour', img: ['r12', 'r13'], go: [['salon', 84], ['cuisine', 16]], pano: P360 + 'repas.jpg',
+      links: [{ to: 'salon', yaw: -56 }, { to: 'cuisine', yaw: 30 }, { to: 'entree', yaw: 126 }] },
+    { id: 'cuisine', name: 'Cuisine', sub: '3,05 × 3,05 m', img: ['r05'], go: [['repas', 60], ['salon', 22]], pano: P360 + 'cuisine.jpg',
+      links: [{ to: 'repas', yaw: 112 }, { to: 'salon', yaw: 165 }] },
+    { id: 'entree', name: 'Entrée', sub: 'Hall de l’appartement', img: ['r15'], go: [['salon', 50]], pano: P360 + 'entree.jpg',
+      links: [{ to: 'ch1', yaw: 6 }, { to: 'salon', yaw: 35 }, { to: 'repas', yaw: 62 }] },
+    { id: 'ch1', name: 'Chambre principale', sub: '5,47 × 3,58 m · dressing', img: ['r07', 'r09'], go: [['sdb', 82], ['salon', 18]], pano: P360 + 'chambre.jpg', links: CH_LINKS },
+    { id: 'ch2', name: 'Chambre 2', sub: '3,96 × 3,65 m', img: ['r20', 'r16'], go: [['ch1', 82], ['salon', 18]], pano: P360 + 'chambre.jpg', links: CH_LINKS },
+    { id: 'ch3', name: 'Chambre 3', sub: 'À l’étage', img: ['r20'], go: [['salon', 50]], pano: P360 + 'chambre3.jpg', links: [] },
+    { id: 'mezz', name: 'Mezzanine', sub: 'Vue sur le double volume', img: ['r15'], go: [['salon', 50]], pano: P360 + 'mezz.jpg', links: [] },
+    { id: 'sdb', name: 'Salle de bain', sub: '3,08 × 1,83 m', img: ['r34', 'r37'], go: [['ch1', 50]], pano: P360 + 'sdb.jpg',
+      links: [{ to: 'ch1', yaw: -150 }, { to: 'salon', yaw: -174 }] },
+  ];
+  // Pièces selon le type : 1 chambre sans chambre 2 ; 3 chambres avec la chambre de l'étage ; penthouse avec la mezzanine.
+  const roomsFor = (t) => ROOMS.filter((r) => (r.id === 'ch2' ? t !== 1 : r.id === 'ch3' ? (t === 3 || t === 'P') : r.id === 'mezz' ? t === 'P' : true));
+  let RLIST = roomsFor(2);
+  const COMMONS = [
+    { id: 'hall', name: 'Hall d’entrée', sub: 'Rez-de-chaussée', img: ['r17'], go: [['accueil', 62]] },
+    { id: 'accueil', name: 'Salon d’accueil', sub: 'Rez-de-chaussée', img: ['r18', 'r19'], go: [['asc', 82], ['hall', 18]] },
+    { id: 'asc', name: 'Ascenseurs', sub: 'Paliers', img: ['r26'], go: [['sport', 78], ['accueil', 22]] },
+    { id: 'sport', name: 'Salle de sport', sub: 'Club-house', img: ['r22', 'r23'], go: [['sauna', 82], ['asc', 18]] },
+    { id: 'sauna', name: 'Sauna et vestiaires', sub: 'Club-house', img: ['r36', 'r35'], go: [['sport', 50]] },
+  ];
+
+  const floors = [];
+  for (let n = 1; n <= FLOORS; n++) floors.push({ n });
+  const aptNo = (n, k) => `${n}${k}`;
+
+  // ---------- dom ----------
+  const $ = (s) => document.querySelector(s);
+  const app = $('#app');
+  const towerLayer = $('#towerLayer'), towerPlane = $('#towerPlane'), spin = $('#towerSpin'), bands = $('#bands');
+  const FL = { layer: $('#floorLayer'), plane: $('#floorPlane'), img: $('#floorImg'), dots: $('#floorDots') };
+  const AP = { layer: $('#aptLayer'), plane: $('#aptPlane'), img: $('#aptImg'), dots: $('#aptDots') };
+  const roomLayer = $('#roomLayer');
+  const clip = $('#clip'), flash = $('#flash'), door = $('#door');
+  const tag = $('#floorTag'), cursor = $('#cursor');
+  const panel = $('#panel'), roomBar = $('#roomBar');
+
+  const state = { view: 'tower', hover: null, hoverK: null, floor: null, apt: '04', tour: 'apt', room: null, angle: 0, busy: false, side: 'a', mode: 'night' };
+  const isPortrait = () => innerWidth / innerHeight < 1;
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const setView = (v) => { state.view = v; app.dataset.view = v; syncHash(); syncCaps(); };
+  // Capsule active du menu : Résidences, Club-house ou Espaces communs
+  function syncCaps() {
+    const r = state.tour === 'com' && (state.view === 'room' || state.view === 'enter-room') ? (['sport', 'sauna'].includes(state.room?.id) ? 'club' : 'commons') : 'home';
+    document.querySelectorAll('.caps a').forEach((a) => a.setAttribute('aria-current', String(a.dataset.action === r)));
+  }
+  // Adresse directe de chaque vue : #etage-12, #appart-1204, #lieu-hall (pour partager un lien).
+  function routeOf() {
+    const v = state.view;
+    if (v === 'floor') return `#etage-${state.floor}`;
+    if (state.tour === 'com' && (v === 'room' || v === 'enter-room')) return `#lieu-${state.room?.id}`;
+    if (v === 'apt' || v === 'door' || v === 'room' || v === 'enter-room') return `#appart-${state.floor}${state.apt}`;
+    return '';
+  }
+  function syncHash() {
+    if (v0 === null) return;
+    const h = routeOf();
+    if (h !== location.hash) history.replaceState(null, '', h || location.pathname + location.search);
+  }
+  let v0 = null;
+
+  // ---------- sons : activés par défaut ; la porte est un vrai enregistrement, le reste est synthétisé ----------
+  const DOOR_SND = 'assets/sons/porte.m4a';
+  const CLICK_SND = 'assets/sons/clic.wav'; // un vrai petit clic à chaque clic ; le whoosh reste pour les zooms
+  const SFX = (() => {
+    let ctx = null, out = null, on = sessionStorage.getItem('sky-mute') !== '1';
+    const subs = [], bufs = {};
+    function init() {
+      if (ctx) return ctx;
+      try {
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        out = ctx.createGain(); out.gain.value = on ? 1 : 0;
+        const comp = ctx.createDynamicsCompressor();
+        out.connect(comp).connect(ctx.destination);
+      } catch { ctx = null; }
+      return ctx;
+    }
+    // les navigateurs n'autorisent le son qu'après un premier geste : on le débloque au premier toucher
+    const unlock = () => { if (init() && ctx.state !== 'running') ctx.resume(); };
+    addEventListener('pointerdown', unlock, { capture: true });
+    addEventListener('keydown', unlock, { capture: true });
+    const live = () => init() && ctx.state === 'running' && on;
+    const noise = (dur) => {
+      const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const n = ctx.createBufferSource(); n.buffer = b; return n;
+    };
+    function click(t, f, v, d = 0.045) {
+      const n = noise(d + 0.02), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+      bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 5;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0008, t + d);
+      n.connect(bp).connect(g).connect(out); n.start(t); n.stop(t + d + 0.02);
+    }
+    function tone(t, f, v, att, hold, rel, type = 'sine', cut = 2000) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = type; o.frequency.value = f; o.detune.value = (Math.random() - 0.5) * 7;
+      lp.type = 'lowpass'; lp.frequency.value = cut;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + att); g.gain.setValueAtTime(v, t + att + hold); g.gain.exponentialRampToValueAtTime(0.0005, t + att + hold + rel);
+      o.connect(lp).connect(g).connect(out); o.start(t); o.stop(t + att + hold + rel + 0.05);
+    }
+    function air(t, dur, v, f0, f1) {
+      const n = noise(dur), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(f0, t); lp.frequency.linearRampToValueAtTime(f1, t + dur * 0.6);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + dur * 0.4); g.gain.linearRampToValueAtTime(0, t + dur);
+      n.connect(lp).connect(g).connect(out); n.start(t); n.stop(t + dur);
+    }
+    return {
+      get on() { return on; },
+      set(v) {
+        on = v; sessionStorage.setItem('sky-mute', v ? '0' : '1');
+        if (init()) { ctx.resume(); out.gain.setTargetAtTime(v ? 1 : 0, ctx.currentTime, 0.06); }
+        subs.forEach((f) => f(on));
+      },
+      onChange(f) { subs.push(f); f(on); },
+      // l'interrupteur, puis la lumière chaude qui monte et scintille
+      lightOn() {
+        if (!live()) return; const t = ctx.currentTime;
+        click(t, 3400, 0.32, 0.03); click(t + 0.04, 1900, 0.2, 0.04);
+        tone(t + 0.05, 110, 0.03, 0.25, 0.35, 0.9, 'sine', 500);
+        tone(t + 0.05, 220, 0.022, 0.3, 0.3, 0.9, 'triangle', 900);
+        [1318.5, 1760, 2637].forEach((f, i) => tone(t + 0.1 + i * 0.07, f, 0.014, 0.01, 0.05, 1.3, 'sine', 5000));
+      },
+      // une lumière qui s'éteint au loin
+      lightOff() {
+        if (!live()) return; const t = ctx.currentTime;
+        click(t, 2300 + Math.random() * 900, 0.1, 0.03);
+        tone(t, 150, 0.01, 0.01, 0.03, 0.3, 'sine', 500);
+      },
+      // la nuit tombe : nappe douce et grave
+      dusk() {
+        if (!live()) return; const t = ctx.currentTime;
+        [[110, 0.03], [164.8, 0.022], [220, 0.018], [277.2, 0.012]].forEach(([f, v]) => tone(t, f, v, 1.1, 0.6, 1.8, 'triangle', 700));
+        air(t, 2.4, 0.03, 300, 900);
+      },
+      // le jour se lève : accord clair et léger
+      dawn() {
+        if (!live()) return; const t = ctx.currentTime;
+        [[523.3, 0.018], [659.3, 0.014], [784, 0.012], [1046.5, 0.008]].forEach(([f, v], i) => tone(t + i * 0.08, f, v, 0.4, 0.3, 1.6, 'sine', 3000));
+        air(t, 1.8, 0.02, 1200, 3000);
+      },
+      // vrais sons enregistrés (fichiers), joués à travers le même volume que le reste
+      load(url) { if (!init()) return Promise.resolve(null); return (bufs[url] ||= fetch(url).then((r) => r.arrayBuffer()).then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej))).catch(() => null)); },
+      async play(url, v = 1) {
+        if (!init()) return; ctx.resume(); if (!on) return;
+        const b = await this.load(url); if (!b) return;
+        const src = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = v; src.buffer = b; src.connect(g).connect(out); src.start();
+      },
+      // passage de caméra (films 3D)
+      whoosh(d = 1.6) { if (!live()) return; air(ctx.currentTime, d, 0.035, 200, 1400); },
+      // la porte : vrai enregistrement (poignée, pêne, la porte qui pivote), licence CC0, voir assets/sons/CREDITS.txt
+      door() { return this.play(DOOR_SND, 0.95); },
+      tap() { return this.play(CLICK_SND, 0.5); },
+    };
+  })();
+  // chaque clic sur un bouton, un étage, un appartement ou une flèche : « clic »
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    if (e.target.closest?.('button, a, .dot, .floor-list li, #bands > *, .mini-dots > *, .rb-chips > *, .floor-arrow')) SFX.tap();
+  }, true);
+  app.addEventListener('scroll', () => { if (app.scrollLeft || app.scrollTop) app.scrollTo(0, 0); });
+
+  // ---------- géométrie ----------
+  const Y = (e, f) => EDGE[e][2] - f * (EDGE[e][2] - EDGE[e][1]);
+  const P = (a, b, u, f) => [EDGE[a][0] + (EDGE[b][0] - EDGE[a][0]) * u, Y(a, f) + (Y(b, f) - Y(a, f)) * u];
+  function frameRect() {
+    const vw = innerWidth, vh = innerHeight;
+    if (isPortrait()) {
+      const w = vw * 1.42, h = w * IH / IW;
+      return { x: (vw - w) / 2, y: Math.max(70, vh * 0.28 - h / 2), w, h };
+    }
+    const s = Math.max(vw / IW, vh / IH);
+    return { x: (vw - IW * s) / 2, y: (vh - IH * s) / 2, w: IW * s, h: IH * s };
+  }
+  // La tour entière (du toit au bas du socle) tient entre l'en-tête et les informations du bas : rien ne la couvre.
+  const TB = { x0: 380, x1: 1310, y0: 95, y1: 2110 };
+  const reserve = () => (isPortrait() ? { top: 116, bot: 158 } : { top: 86, bot: 108 });
+  function towerRest() {
+    const vw = innerWidth, vh = innerHeight, r = reserve();
+    const s = Math.min((vh - r.top - r.bot) / (TB.y1 - TB.y0), (vw - 28) / (TB.x1 - TB.x0));
+    const room = vh - r.top - r.bot - (TB.y1 - TB.y0) * s; // s'il reste de la place, la tour est centrée dans l'espace libre
+    return { s, tx: vw / 2 - TCX * s, ty: r.top + room / 2 - TB.y0 * s };
+  }
+  function floorCrop(n, w = 760) {
+    const h = w * IH / IW, f = (n - 0.5) / FLOORS;
+    const cy = (Y('li', f) + Y('ri', f)) / 2;
+    return { x: TCX - w / 2, y: cy - h / 2, w, h };
+  }
+  function fitRect(r, fr) {
+    const s = fr.w / r.w;
+    return { s, tx: fr.x - r.x * s, ty: fr.y - r.y * s };
+  }
+  const setT = (el, t, ms = 0, ease = 'var(--ease)') => {
+    el.style.transition = ms ? `transform ${ms}ms ${ease}` : 'none';
+    el.style.transform = `translate3d(${t.tx}px, ${t.ty}px, 0) scale(${t.s})`;
+  };
+  const FULL = { x: 0, y: 0, w: IW, h: IH };
+  function dollRest() {
+    if (isPortrait()) return fitRect(FULL, frameRect());
+    const vw = innerWidth, vh = innerHeight, panelW = 420;
+    const aw = vw - panelW - 24, ah = vh - 96;
+    const s = Math.min(aw / (IW * 0.84), ah / (IH * 0.8));
+    return { s, tx: 12 + aw / 2 - (IW / 2) * s, ty: 60 + ah / 2 - (IH / 2) * s };
+  }
+  const atFrame = (d, ms = 0) => setT(d.plane, fitRect(FULL, frameRect()), ms);
+  const syncDots = (d, t) => d.dots.style.setProperty('--inv', 1 / t.s);
+  const sizePlanes = () => {
+    towerPlane.style.width = TW + 'px'; towerPlane.style.height = TH + 'px';
+    for (const d of [FL, AP]) { d.plane.style.width = IW + 'px'; d.plane.style.height = IH + 'px'; }
+  };
+
+  // ---------- bandes d'étage, balcons et lumières ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  const poly = (pts) => {
+    const p = document.createElementNS(NS, 'polygon');
+    p.setAttribute('points', pts.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' '));
+    return p;
+  };
+  const face = (a, b, u0, u1, f, g) => poly([P(a, b, u0, f), P(a, b, u1, f), P(a, b, u1, g), P(a, b, u0, g)]);
+  const list = $('#floorList');
+  for (const f of [...floors].reverse()) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    const av = availCount(f.n);
+    b.type = 'button'; b.dataset.n = f.n;
+    b.innerHTML = `<b>${String(f.n).padStart(2, '0')}</b><em class="${av ? 'av' : ''}" title="${av} disponible(s)"></em>`;
+    li.appendChild(b); list.appendChild(li); f.item = b;
+  }
+  // Lumières : la version « éteinte » de la façade est peinte sur un canvas, seulement sur les appartements réservés.
+  const lc = $('#lights'), lctx = lc.getContext('2d');
+  const LW = 1600, LH = 2285, LK = LW / TW;
+  lc.width = LW; lc.height = LH;
+  const mk = document.createElement('canvas'); mk.width = LW / 4; mk.height = LH / 4;
+  const mctx = mk.getContext('2d');
+  let offImg = null, shapes = [], lightsAreOff = false, raf = 0;
+  function setOffImage(src) {
+    return new Promise((res) => { const i = new Image(); i.onload = () => { offImg = i; drawLights(); res(); }; i.onerror = res; i.src = src; });
+  }
+  function drawLights() {
+    lctx.clearRect(0, 0, LW, LH);
+    if (!offImg) return;
+    mctx.clearRect(0, 0, mk.width, mk.height);
+    mctx.filter = 'blur(1.2px)';
+    mctx.fillStyle = '#fff';
+    for (const sh of shapes) {
+      if (sh.a <= 0) continue;
+      mctx.globalAlpha = sh.a;
+      mctx.beginPath();
+      sh.pts.forEach(([x, y], i) => (i ? mctx.lineTo : mctx.moveTo).call(mctx, x * LK / 4, y * LK / 4));
+      mctx.closePath(); mctx.fill();
+    }
+    mctx.globalAlpha = 1;
+    lctx.globalCompositeOperation = 'source-over';
+    lctx.drawImage(offImg, 0, 0, LW, LH);
+    lctx.globalCompositeOperation = 'destination-in';
+    lctx.drawImage(mk, 0, 0, LW, LH);
+    lctx.globalCompositeOperation = 'source-over';
+  }
+  function animateLights() {
+    cancelAnimationFrame(raf);
+    const loop = (now) => {
+      let busy = false;
+      for (const sh of shapes) {
+        const target = lightsAreOff && sh.dark ? 1 : 0;
+        if (sh.t0 == null) { sh.a = target; continue; }
+        const k = Math.min(1, Math.max(0, (now - sh.t0) / 1100));
+        sh.a = sh.from + (target - sh.from) * (k * k * (3 - 2 * k));
+        if (k < 1) busy = true; else sh.t0 = null;
+      }
+      drawLights();
+      if (busy) raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+  }
+  function buildBands() {
+    const side = SIDES[state.side];
+    bands.innerHTML = ''; shapes = [];
+    for (const f of [...floors].reverse()) {
+      const g = document.createElementNS(NS, 'g');
+      const lo = (f.n - 1) / FLOORS + 0.003, hi = f.n / FLOORS - 0.003;
+      g.setAttribute('class', 'band'); g.dataset.n = f.n;
+      g.append(face('li', 'ri', 0, 1, lo, hi));
+      for (const [a, b, ks] of side.faces) {
+        ks.forEach((k, i) => {
+          const p = face(a, b, i / 2, (i + 1) / 2, lo, hi);
+          p.classList.add('seg'); p.dataset.k = k; g.append(p);
+          const u0 = i / 2 - (i === 0 ? 0.04 : 0), u1 = (i + 1) / 2 + (i === 1 ? 0.04 : 0);
+          const f0 = (f.n - 1) / FLOORS - 0.003, f1 = f.n / FLOORS + 0.003, dark = !isLit(f.n, k);
+          shapes.push({ n: f.n, k, dark, pts: [P(a, b, u0, f0), P(a, b, u1, f0), P(a, b, u1, f1), P(a, b, u0, f1)], a: lightsAreOff && dark ? 1 : 0, t0: null });
+        });
+      }
+      bands.appendChild(g); f.el = g;
+    }
+    drawLights();
+    if (location.search.includes('calage')) bands.querySelectorAll('polygon').forEach((p) => { p.style.strokeOpacity = 1; p.style.stroke = '#0ff'; });
+  }
+  function lightsOff(animate) {
+    lightsAreOff = true;
+    if (!animate || reduce) { shapes.forEach((s) => { s.a = s.dark ? 1 : 0; s.t0 = null; }); drawLights(); return; }
+    const now = performance.now();
+    const dk = shapes.filter((s) => s.dark);
+    dk.forEach((s) => { s.from = s.a; s.t0 = now + 150 + Math.random() * 2400; });
+    dk.filter((_, i) => i % 4 === 0).forEach((s) => setTimeout(() => SFX.lightOff(), s.t0 - now));
+    animateLights();
+  }
+  // Changer le filtre : les fenêtres concernées s'allument ou s'éteignent en cascade.
+  function setBeds(v) {
+    beds = v;
+    document.querySelectorAll('#filter button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.beds === v)));
+    for (const f of floors) {
+      const c = availCount(f.n);
+      f.item.classList.toggle('dim', !c);
+      const em = f.item.querySelector('em'); em.className = c ? 'av' : ''; em.title = `${c} disponible(s)`;
+    }
+    if (state.mode !== 'night') { // de jour : on passe à la nuit pour montrer les fenêtres
+      shapes.forEach((s) => { s.dark = !isLit(s.n, s.k); });
+      setMode('night'); if (state.hover) showTag(state.hover, state.hoverK); faceFilter(); return;
+    }
+    const now = performance.now();
+    let up = 0, down = 0;
+    for (const s of shapes) {
+      const d = !isLit(s.n, s.k);
+      if (d === s.dark) continue;
+      s.dark = d; s.from = s.a; s.t0 = now + Math.random() * (reduce ? 0 : 700);
+      d ? down++ : up++;
+    }
+    if (up) SFX.lightOn(); else if (down) SFX.lightOff();
+    animateLights();
+    if (state.hover) showTag(state.hover, state.hoverK);
+    faceFilter();
+  }
+  // Si aucun appartement de ce type ne donne sur la façade visible, on tourne la tour.
+  const onSide = (sd) => SIDES[sd].faces.some((f) => f[2].some((k) => matches(k)));
+  function faceFilter() {
+    if (!beds || onSide(state.side)) return;
+    toast(`Les appartements ${TYPES[beds].name} donnent sur l’autre façade : choisissez un étage, puis l’appartement sur le plan.`);
+  }
+  document.querySelectorAll('#filter button').forEach((b) => b.addEventListener('click', () => setBeds(+b.dataset.beds)));
+  function lightsOn() { lightsAreOff = false; shapes.forEach((s) => { s.a = 0; s.t0 = null; }); drawLights(); }
+
+  function showTag(f, k) {
+    const n = f.n;
+    const st = $('#ftStatus');
+    if (n === PH_FLOOR) {
+      $('#ftLabel').textContent = 'Penthouse';
+      $('#ftNum').textContent = n;
+      $('#ftType').textContent = 'Penthouse duplex';
+      $('#ftSpec').textContent = 'Dernier étage · double hauteur · mezzanine';
+      st.textContent = 'Visite exclusive'; st.className = 'pill av';
+      $('#ftEnter').textContent = 'Découvrir le penthouse';
+    } else if (k) {
+      const T = TYPES[APTS[k]], av = isAvail(n, k);
+      $('#ftLabel').textContent = 'Appartement';
+      $('#ftNum').textContent = aptNo(n, k);
+      $('#ftType').textContent = `${T.name} · ${T.sf} m²`;
+      $('#ftSpec').textContent = `Étage ${n} · depuis le balcon`;
+      st.textContent = av ? 'Disponible' : 'Déjà réservé'; st.className = 'pill ' + (av ? 'av' : 'taken');
+      $('#ftEnter').textContent = 'Visiter cet appartement';
+    } else {
+      const c = availCount(n);
+      $('#ftLabel').textContent = 'Étage';
+      $('#ftNum').textContent = n;
+      $('#ftType').textContent = '8 appartements';
+      $('#ftSpec').textContent = beds ? `Filtre : ${TYPES[beds].name} · ${TYPES[beds].sf} m²` : '1 à 3 chambres · 89 à 194 m²';
+      st.textContent = c ? `${c} disponible${c > 1 ? 's' : ''}` : 'Complet'; st.className = 'pill ' + (c ? 'av' : 'taken');
+      $('#ftEnter').textContent = `Entrer à l’étage ${n}`;
+    }
+    if (!coarse && !tagFollow.on) {   // première apparition : posée à droite du curseur (souris)
+      tagFollow.x = tagFollow.tx; tagFollow.y = tagFollow.ty; tagFollow.on = true; placeTag();
+    }
+    tag.classList.add('on');
+  }
+  // L'étiquette suit le curseur, à droite et centrée sur lui, avec un léger retard (fluide).
+  const tagFollow = { x: 0, y: 0, tx: 0, ty: 0, on: false, raf: 0 };
+  function placeTag() {
+    const w = tag.offsetWidth || 380, h = tag.offsetHeight || 90;
+    let x = tagFollow.x + 26, flip = false;
+    if (x + w > innerWidth - 16) { x = tagFollow.x - 26 - w; flip = true; }
+    const y = Math.max(h / 2 + 70, Math.min(innerHeight - h / 2 - 20, tagFollow.y));
+    tag.classList.toggle('flip', flip);
+    tag.style.left = x + 'px'; tag.style.top = y + 'px';
+  }
+  function followTag() {
+    cancelAnimationFrame(tagFollow.raf);
+    const step = () => {
+      tagFollow.x += (tagFollow.tx - tagFollow.x) * 0.22; tagFollow.y += (tagFollow.ty - tagFollow.y) * 0.22;
+      placeTag();
+      if (Math.abs(tagFollow.tx - tagFollow.x) + Math.abs(tagFollow.ty - tagFollow.y) > 0.5) tagFollow.raf = requestAnimationFrame(step);
+    };
+    tagFollow.raf = requestAnimationFrame(step);
+  }
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch' || coarse) return;
+    tagFollow.tx = e.clientX; tagFollow.ty = e.clientY;
+    if (tag.classList.contains('on')) followTag();
+  }, true);
+  function setHover(f, k = null) {
+    if (state.hover === f && state.hoverK === k) return;
+    if (state.hover) { state.hover.el.classList.remove('on'); state.hover.item.classList.remove('on'); state.hover.el.querySelectorAll('.hot').forEach((p) => p.classList.remove('hot')); }
+    state.hover = f; state.hoverK = k;
+    if (f) {
+      f.el.classList.add('on'); f.item.classList.add('on');
+      if (k) f.el.querySelector(`[data-k="${k}"]`)?.classList.add('hot');
+      showTag(f, k); cursor.classList.add('big');
+    } else { tag.classList.remove('on'); tagFollow.on = false; cursor.classList.remove('big'); }
+  }
+  const floorOf = (e) => { const n = +e.target.closest('[data-n]')?.dataset.n; return n ? floors[n - 1] : null; };
+  const kOf = (e) => e.target.dataset?.k || null;
+  let dragTurn = null, suppressClick = false;
+  for (const el of [bands, list]) {
+    el.addEventListener('pointermove', (e) => {
+      if (state.view !== 'tower' || state.busy || e.pointerType === 'touch' || dragTurn?.moved) return;
+      setHover(floorOf(e), el === bands ? kOf(e) : null);
+    });
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch' && state.view === 'tower') setHover(null); });
+    el.addEventListener('click', (e) => {
+      if (state.view !== 'tower' || state.busy) return;
+      if (suppressClick) { suppressClick = false; return; }
+      const f = floorOf(e), k = el === bands ? kOf(e) : null;
+      if (!f) { setHover(null); return; }
+      if (coarse && (state.hover !== f || state.hoverK !== k)) { setHover(f, k); return; }
+      enterFloor(f, k);
+    });
+  }
+  $('#ftEnter').addEventListener('click', () => state.hover && enterFloor(state.hover, state.hoverK));
+
+  // ---------- rotation de la tour ----------
+  const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => res(i)); i.onerror = () => res(i); i.src = src; });
+  function applySide(s) {
+    state.side = s; app.dataset.side = s;
+    const side = SIDES[s];
+    EDGE = side.edge; TCX = side.cx;
+    $('#towerDay').src = $('#towerNight').src = pick(side.night);
+    buildBands(); setOffImage(side.off);
+    currentTower = towerRest(); setT(towerPlane, currentTower);
+  }
+  async function turn(dir) {
+    if (state.view !== 'tower' || state.busy) return;
+    state.busy = true; setHover(null);
+    const next = state.side === 'a' ? 'b' : 'a', side = SIDES[next];
+    const ready = Promise.all([loadImg(pick(side.night)), loadImg(side.off)]);
+    spin.style.setProperty('--tcx', (TCX / TW) * 100 + '%');
+    spin.className = dir > 0 ? 'out-l' : 'out-r';
+    await Promise.all([wait(reduce ? 0 : 600), ready]);
+    applySide(next);
+    spin.style.setProperty('--tcx', (TCX / TW) * 100 + '%');
+    spin.className = dir > 0 ? 'in-l' : 'in-r';
+    await wait(reduce ? 0 : 950);
+    spin.className = '';
+    state.busy = false;
+  }
+  // Rotation retirée (une seule vraie vue de la tour) : plus de boutons, de glisser ni de flèches pour tourner.
+
+  // ---------- jour / nuit ----------
+  function setMode(m) {
+    if (state.mode === m) return;
+    state.mode = m; app.dataset.mode = m;
+    document.querySelectorAll('.mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+    if (m === 'night') { SFX.dusk(); lightsOn(); setTimeout(() => lightsOff(true), reduce ? 0 : 900); } else SFX.dawn();
+  }
+  document.querySelectorAll('.mode button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+  // ---------- médias ----------
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const show = (el) => el.classList.remove('hidden');
+  const hide = (el) => el.classList.add('hidden');
+  const loaded = (img, src) => new Promise((res) => {
+    if (img.getAttribute('src') === src && img.complete) return res();
+    img.onload = () => res(); img.onerror = () => res(); img.src = src;
+  });
+  const preload = (src) => { const i = new Image(); i.src = src; };
+  function placeClip() {
+    const fr = frameRect();
+    Object.assign(clip.style, { inset: 'auto', left: fr.x + 'px', top: fr.y + 'px', width: fr.w + 'px', height: fr.h + 'px', objectFit: 'fill' });
+  }
+  const blobs = new Map();
+  const warm = (src) => {
+    if (!src || reduce) return null;
+    if (!blobs.has(src)) blobs.set(src, fetch(src).then((r) => r.blob()).then((b) => URL.createObjectURL(b)).catch(() => src));
+    return blobs.get(src);
+  };
+  async function playClip(src, rate = 1, onPlay) {
+    if (!src || reduce) return false;
+    placeClip();
+    const ready = armed?.src === src ? await armed.p : false;
+    armed = null;
+    if (!ready) clip.src = await warm(src);
+    clip.playbackRate = rate; clip.defaultPlaybackRate = rate;
+    try {
+      if (!ready) await new Promise((res, rej) => { clip.oncanplay = res; clip.onerror = rej; clip.load(); });
+      clip.currentTime = 0;
+      await clip.play();
+    } catch { return false; }
+    show(clip); SFX.whoosh(clip.duration / (rate || 1) || 1.6);
+    onPlay?.();
+    await new Promise((res) => { clip.onended = res; });
+    return true;
+  }
+  const endClip = () => { hide(clip); clip.pause(); };
+  const flashOn = async (ms = 320) => { flash.classList.add('on'); await wait(ms); };
+  const flashOff = () => flash.classList.remove('on');
+
+  // ---------- panneau ----------
+  function fillPanel({ eyebrow, title, status, specs, price, copy, items, actions }) {
+    $('#pEyebrow').textContent = eyebrow; $('#pTitle').textContent = title;
+    const ps = $('#pStatus'); ps.textContent = status?.text || ''; ps.className = 'p-status' + (status?.av ? ' av' : '');
+    $('#pSpecs').innerHTML = specs.map(([a, b]) => `<div><strong>${a}</strong><span>${b}</span></div>`).join('');
+    $('#pPrice').textContent = price; $('#pCopy').textContent = copy;
+    const rooms = $('#pRooms'); rooms.innerHTML = '';
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.innerHTML = it.label; if (it.cls) b.className = it.cls;
+      b.addEventListener('click', it.go);
+      if (it.dot) { b.addEventListener('pointerenter', () => it.dot.classList.add('hot')); b.addEventListener('pointerleave', () => it.dot.classList.remove('hot')); }
+      rooms.appendChild(b);
+    }
+    const act = $('#pActions'); act.innerHTML = '';
+    for (const a of actions) {
+      const b = document.createElement(a.href ? 'a' : 'button');
+      b.className = 'btn ' + a.kind; b.textContent = a.text;
+      if (a.href) { b.href = a.href; b.target = '_blank'; b.rel = 'noopener'; } else { b.type = 'button'; b.addEventListener('click', a.go); }
+      act.appendChild(b);
+    }
+  }
+  async function share() {
+    const url = location.href, title = (state.view === 'door' ? $('#diTitle') : $('#pTitle')).textContent;
+    const text = `SKY 180 · ${title}, Kinshasa`;
+    if (navigator.share && coarse) { try { await navigator.share({ title: text, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch {
+      const t = document.createElement('textarea'); t.value = url; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(t); t.select();
+      try { ok = document.execCommand('copy'); } catch {} t.remove();
+    }
+    toast(ok ? 'Lien copié : collez-le dans WhatsApp ou un e-mail.' : `Lien à copier : ${url}`);
+  }
+  $('#pShare').addEventListener('click', share);
+  const panelOn = () => { panel.classList.add('on'); panel.setAttribute('aria-hidden', 'false'); panel.scrollTop = 0; };
+  const panelOff = () => { panel.classList.remove('on'); panel.setAttribute('aria-hidden', 'true'); };
+  const dotsOn = (d) => [...d.dots.children].forEach((x, i) => setTimeout(() => x.classList.add('on'), 110 * i));
+  const dotsOff = (d) => [...d.dots.children].forEach((x) => x.classList.remove('on'));
+  function makeDot(d, pos, label, go, cls) {
+    const el = document.createElement('div');
+    el.className = 'dot' + (cls ? ' ' + cls : '');
+    el.style.left = (pos[0] / 100) * IW + 'px'; el.style.top = (pos[1] / 100) * IH + 'px';
+    el.innerHTML = `<button type="button" aria-label="${label}"><i></i></button><span class="dl">${label}</span>`;
+    el.querySelector('button').addEventListener('click', go);
+    d.dots.appendChild(el);
+    return el;
+  }
+
+  // ---------- étage ----------
+  function buildFloorUI(n) {
+    FL.dots.innerHTML = '';
+    const items = Object.entries(APTS).map(([k, ch]) => {
+      const T = TYPES[ch], off = false, av = isAvail(n, k);
+      const label = `${aptNo(n, k)} · ${T.name} · ${av ? 'disponible' : 'réservé'}`;
+      const dot = DOTS.floor[k] ? makeDot(FL, DOTS.floor[k], label, () => atDoor(k), off ? 'off' : av ? '' : 'taken') : null;
+      return { label: `Appartement ${aptNo(n, k)} <small>${T.name} · ${T.sf} m² · ${av ? 'disponible' : 'réservé'}</small>`, cls: off ? 'off' : av ? '' : 'taken', dot, go: () => atDoor(k) };
+    });
+    FL.dots.classList.remove('labels');
+    const c = availCount(n);
+    fillPanel({
+      eyebrow: `Étage ${n} · SKY 180`, title: `Étage ${n}`,
+      status: { text: c ? `${c} appartement${c > 1 ? 's' : ''} disponible${c > 1 ? 's' : ''}` : 'Étage complet', av: c > 0 },
+      specs: [['8', 'Appartements'], ['1 – 3', 'Chambres'], ['89 – 194', 'm²']],
+      price: 'Sur demande',
+      copy: 'Huit appartements autour d’un hall central desservi par quatre ascenseurs. Choisissez un appartement pour l’ouvrir.',
+      items,
+      actions: [{ kind: 'ghost', text: 'Retour à la tour', go: back }, { kind: 'solid', text: 'Visite privée', href: waLink(`Bonjour, je souhaite visiter un appartement au ${n}e étage de SKY 180.`) }],
+    });
+    $('#cta').href = waLink(`Bonjour, je souhaite une visite privée de SKY 180 (étage ${n}).`);
+  }
+
+  // Ouverture façon rideau (comme Solenne) : la tour s'écarte au niveau de l'étage choisi,
+  // la moitié haute monte, la moitié basse descend, et le rendu apparaît entre les deux.
+  const EASE_OPEN = 'cubic-bezier(0.7, 0, 0.2, 1)';
+  function towerHalves(f) {
+    const r = f.el.getBoundingClientRect(), y = Math.round(r.top + r.height / 2);
+    const lower = towerLayer.cloneNode(true);
+    // le clone perd ses id : on recopie d'abord les styles calculés (fond large, position de la tour…)
+    const so = [towerLayer, ...towerLayer.querySelectorAll('[id]')], sl = [lower, ...lower.querySelectorAll('[id]')];
+    const PROPS = ['position', 'inset', 'left', 'top', 'width', 'height', 'transform', 'transform-origin', 'opacity', 'display',
+      'object-fit', 'object-position', 'filter', 'z-index', 'visibility', 'mix-blend-mode', 'background', 'pointer-events'];
+    so.forEach((o, i) => { const cs = getComputedStyle(o); PROPS.forEach((q) => sl[i].style.setProperty(q, cs.getPropertyValue(q))); });
+    sl.forEach((e) => e.removeAttribute('id'));
+    const src = $('#lights'), dst = lower.querySelector('canvas');
+    if (src && dst) { dst.width = src.width; dst.height = src.height; dst.getContext('2d').drawImage(src, 0, 0); }
+    lower.style.pointerEvents = 'none'; lower.setAttribute('aria-hidden', 'true');
+    towerLayer.style.clipPath = `inset(0 0 ${innerHeight - y}px 0)`;
+    lower.style.clipPath = `inset(${y}px 0 0 0)`;
+    towerLayer.style.zIndex = lower.style.zIndex = 3;
+    towerLayer.after(lower);
+    return lower;
+  }
+  const resetTowerStyle = () => Object.assign(towerLayer.style, { transition: '', transform: '', opacity: '', clipPath: '', zIndex: '' });
+  const shrunk = (t, k = 0.9) => ({ s: t.s * k, tx: t.tx + (IW * t.s * (1 - k)) / 2, ty: t.ty + (IH * t.s * (1 - k)) / 2 });
+  async function openTower(f, L) {
+    const D = reduce ? 0 : 1400, rest = dollRest();
+    setT(L.plane, shrunk(rest, 0.86));
+    L.layer.style.transition = 'none'; L.layer.style.opacity = 0; show(L.layer);
+    const lower = towerHalves(f);
+    lower.getBoundingClientRect();
+    const gap = innerHeight * 0.62;
+    for (const [el, dy] of [[towerLayer, -1], [lower, 1]]) {
+      el.style.transition = `transform ${D}ms ${EASE_OPEN}, opacity ${D * 0.75}ms ease ${D * 0.25}ms`;
+      el.style.transform = `translate3d(0, ${dy * gap}px, 0) scale(1.04)`; el.style.opacity = 0;
+    }
+    L.layer.style.transition = `opacity ${D * 0.7}ms ease ${D * 0.18}ms`; L.layer.style.opacity = 1;
+    setT(L.plane, rest, D * 1.15, 'var(--ease-out)');
+    SFX.whoosh?.();
+    await wait(D + 60);
+    lower.remove(); hide(towerLayer); resetTowerStyle(); L.layer.style.transition = '';
+  }
+  async function closeTower(f, L) {
+    const D = reduce ? 0 : 1250;
+    currentTower = towerRest(); setT(towerPlane, currentTower);
+    show(towerLayer);
+    const lower = towerHalves(f), gap = innerHeight * 0.62;
+    for (const [el, dy] of [[towerLayer, -1], [lower, 1]]) {
+      el.style.transition = 'none'; el.style.transform = `translate3d(0, ${dy * gap}px, 0) scale(1.04)`; el.style.opacity = 0;
+    }
+    lower.getBoundingClientRect();
+    for (const el of [towerLayer, lower]) {
+      el.style.transition = `transform ${D}ms ${EASE_OPEN}, opacity ${D * 0.7}ms ease`;
+      el.style.transform = 'translate3d(0, 0, 0) scale(1)'; el.style.opacity = 1;
+    }
+    L.layer.style.transition = `opacity ${D * 0.6}ms ease`; L.layer.style.opacity = 0;
+    setT(L.plane, shrunk(dollRest(), 0.86), D, 'var(--ease)');
+    await wait(D + 60);
+    lower.remove(); resetTowerStyle();
+    hide(L.layer); L.layer.style.opacity = ''; L.layer.style.transition = '';
+  }
+
+  // Film qui apparaît en fondu par-dessus l'image (pas de flash blanc) : plus doux.
+  // Prépare un film à l'avance (chargé, décodé, arrêté sur la 1re image) : il démarre ensuite sans à-coup.
+  let armed = null;
+  function armClip(src) {
+    if (!src || reduce) return Promise.resolve(false);
+    if (armed?.src === src) return armed.p;
+    const p = (async () => {
+      const url = await warm(src);
+      clip.src = url;
+      await new Promise((res, rej) => { clip.oncanplaythrough = res; clip.onerror = rej; clip.preload = 'auto'; clip.load(); });
+      clip.currentTime = 0;
+      return true;
+    })().catch(() => false);
+    armed = { src, p: Promise.race([p, wait(2500).then(() => false)]) };
+    return p;
+  }
+  async function playClipFade(src, rate = 1, fade = 450, onShown) {
+    if (!src || reduce) return false;
+    placeClip();
+    const ready = armed?.src === src ? await armed.p : false;
+    armed = null;
+    if (!ready) clip.src = await warm(src);
+    clip.playbackRate = rate; clip.defaultPlaybackRate = rate;
+    try {
+      if (!ready) await new Promise((res, rej) => { clip.oncanplay = res; clip.onerror = rej; clip.load(); });
+      clip.currentTime = 0;
+      clip.style.transition = 'none'; clip.style.opacity = 0; show(clip);
+      await clip.play();
+    } catch { clip.style.opacity = ''; return false; }
+    clip.getBoundingClientRect();
+    clip.style.transition = `opacity ${fade}ms ease`; clip.style.opacity = 1;
+    SFX.whoosh(clip.duration / (rate || 1) || 1.6);
+    wait(fade).then(() => onShown?.());
+    await new Promise((res) => { clip.onended = res; });
+    clip.style.transition = ''; clip.style.opacity = '';
+    return true;
+  }
+  // De l'étage (rendu à l'écran) à la maquette d'un appartement : plongée douce vers son point.
+  async function diveFloorToApt(k) {
+    const base = dollRest(), p = DOTS.floor[k] || [50, 50], kz = 2.4;
+    const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
+    setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, reduce ? 0 : 1000);
+    const fr = fitRect(FULL, frameRect());
+    setT(AP.plane, { s: fr.s * 0.82, tx: fr.tx + IW * fr.s * 0.09, ty: fr.ty + IH * fr.s * 0.09 });
+    await wait(reduce ? 0 : 450);
+    AP.layer.style.transition = 'opacity .6s ease'; AP.layer.style.opacity = 0; show(AP.layer);
+    AP.layer.getBoundingClientRect(); AP.layer.style.opacity = 1;
+    setT(AP.plane, fr, reduce ? 0 : 1100, 'var(--ease-out)');
+    await wait(reduce ? 0 : 700);
+    hide(FL.layer); AP.layer.style.transition = '';
+  }
+
+  // Clic sur un étage (comme la démo Solenne) : l'étage s'allume, la caméra plonge dessus,
+  // puis le film 3D fait s'envoler les étages du dessus et laisse le plateau de l'étage.
+  async function enterFloor(f, k = null) {
+    if (state.busy) return;
+    state.busy = true; state.floor = f.n;
+    const ph = f.n === PH_FLOOR;
+    setHover(null); setView('zoom');
+    const imgReady = loaded(FL.img, 'assets/floor.jpg');
+    const aptReady = ph ? loaded(AP.img, aptImgOf(f.n)) : Promise.resolve();
+    preload(aptImgOf(f.n)); warm(CLIPS.floor?.rev);
+    const clipReady = armClip(CLIPS.floor?.src);
+    const flDecoded = imgReady.then(() => FL.img.decode?.()).catch(() => {});
+    // 1) les lumières de l'étage s'allument, et la caméra commence déjà à s'approcher
+    f.el.classList.add('lit'); SFX.lightOn();
+    if (k) f.el.querySelector(`[data-k="${k}"]`)?.classList.add('hot');
+    await wait(reduce ? 0 : 420);
+    // la caméra plonge sur l'étage choisi (pas sur l'immeuble entier) : l'étage allumé remplit l'écran
+    const t = fitRect(floorCrop(f.n, SMALL ? 560 : 430), frameRect());
+    setT(towerPlane, t, reduce ? 0 : 1600, EASE_OPEN); currentTower = t;
+    await wait(reduce ? 0 : 1300);
+    await Promise.all([flDecoded, clipReady]);
+    if (ph) { state.apt = '01'; RLIST = roomsFor('P'); buildAptUI(); } else buildFloorUI(f.n);
+    // 2) le film démarre en fondu pendant que la caméra finit sa course : les étages du dessus s'envolent
+    const c = CLIPS.floor;
+    let played = false;
+    if (c && !reduce) {
+      const cx = innerWidth / 2, cy = innerHeight / 2;
+      setT(towerPlane, { s: t.s * 1.08, tx: cx - (cx - t.tx) * 1.08, ty: cy - (cy - t.ty) * 1.08 }, 700, 'var(--ease-out)');
+      played = await playClipFade(c.src, c.rate, 420, () => hide(towerLayer));
+    }
+    f.el.classList.remove('lit');
+    f.el.querySelectorAll('.hot').forEach((p) => p.classList.remove('hot'));
+    if (played) {
+      atFrame(FL); FL.layer.style.opacity = 1; show(FL.layer); endClip();
+    } else {
+      const base = fitRect(FULL, frameRect());
+      setT(FL.plane, { s: base.s * 1.18, tx: base.tx - IW * base.s * 0.09, ty: base.ty - IH * base.s * 0.09 });
+      FL.layer.style.transition = 'none'; FL.layer.style.opacity = 0; show(FL.layer);
+      FL.layer.getBoundingClientRect();
+      FL.layer.style.transition = 'opacity .7s ease'; FL.layer.style.opacity = 1;
+      setT(FL.plane, base, reduce ? 0 : 1300, 'var(--ease-out)');
+      await wait(reduce ? 0 : 900);
+    }
+    hide(towerLayer); towerLayer.style.opacity = '';
+    if (ph) {
+      // penthouse : on plonge directement du plateau vers la maquette du duplex
+      await aptReady; await diveFloorToApt('01');
+      const rest = dollRest(); setT(AP.plane, rest, reduce ? 0 : 900); syncDots(AP, rest); setT(FL.plane, dollRest());
+      setView('apt'); panelOn(); dotsOn(AP);
+      state.busy = false; return;
+    }
+    const rest = dollRest();
+    setT(FL.plane, rest, reduce ? 0 : 900); syncDots(FL, rest);
+    setView('floor'); panelOn(); dotsOn(FL);
+    state.busy = false;
+    // choisi depuis le balcon : on continue directement vers l'appartement
+    if (k) { await wait(reduce ? 0 : 650); atDoor(k); }
+  }
+
+  // ---------- appartement ----------
+  function buildAptUI() {
+    const n = state.floor, k = state.apt, T = TYPES[typeOf(n, k)], av = isAvail(n, k) || n === PH_FLOOR;
+    AP.dots.innerHTML = '';
+    const items = RLIST.map((r) => {
+      const dot = aptDots()[r.id] ? makeDot(AP, aptDots()[r.id], r.name, () => enterRoom(r)) : null;
+      return { label: r.name, dot, go: () => enterRoom(r) };
+    });
+    AP.dots.classList.remove('labels');
+    fillPanel({
+      eyebrow: `Étage ${n} · SKY 180`, title: aptTitle(n, k),
+      status: { text: av ? 'Disponible' : 'Déjà réservé · visite du modèle', av },
+      specs: [[T.beds, 'Chambres'], [T.baths, 'Salles d’eau'], [T.sf, T.sf === 'Sur demande' ? 'Surface' : 'm²']],
+      price: 'Sur demande', copy: n === PH_FLOOR ? COPY_PH : COPY, items,
+      actions: [{ kind: 'ghost', text: 'Retour à l’étage', go: back }, { kind: 'solid', text: 'Ouvrir la porte', go: openDoor }],
+    });
+    $('#cta').href = waLink(`Bonjour, je suis intéressé par : ${aptTitle(n, k)} (${T.name}) à SKY 180.`);
+  }
+
+  async function enterApt(k) {
+    if (state.busy) return;
+    const ch = APTS[k];
+    state.busy = true; state.apt = k; RLIST = roomsFor(typeOf(state.floor, k));
+    const imgReady = loaded(AP.img, aptImgOf(state.floor));
+    RLIST.forEach((r) => { warm(CLIPS['r_' + r.id]?.src); preload(imgFor(r, 0)); });
+    warm(CLIPS.apt?.rev); warm(CLIPS.door?.src); loadPlate();
+    panelOff(); dotsOff(FL);
+    buildAptUI();
+    const c = CLIPS.apt;
+    let played = false;
+    if (c && k === '04' && !reduce) {
+      atFrame(FL, 600); await wait(600); await imgReady;
+      // l'étage se désintègre morceau par morceau, l'appartement reste
+      played = await playClip(c.src, c.rate);
+    }
+    if (played) {
+      atFrame(AP); AP.layer.style.opacity = 1; show(AP.layer); hide(FL.layer); endClip();
+    } else {
+      await imgReady;
+      const base = dollRest(), p = DOTS.floor[k] || [50, 50], kz = 2.4;
+      const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
+      setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, reduce ? 0 : 1000);
+      const fr = fitRect(FULL, frameRect());
+      setT(AP.plane, { s: fr.s * 0.82, tx: fr.tx + IW * fr.s * 0.09, ty: fr.ty + IH * fr.s * 0.09 });
+      await wait(reduce ? 0 : 500);
+      AP.layer.style.transition = 'opacity .6s ease'; AP.layer.style.opacity = 0; show(AP.layer);
+      AP.layer.getBoundingClientRect(); AP.layer.style.opacity = 1;
+      setT(AP.plane, fr, reduce ? 0 : 1100, 'var(--ease-out)');
+      await wait(reduce ? 0 : 700);
+      hide(FL.layer);
+    }
+    const rest = dollRest();
+    setT(AP.plane, rest, reduce ? 0 : 900); syncDots(AP, rest);
+    setT(FL.plane, dollRest());
+    setView('apt'); panelOn(); dotsOn(AP);
+    state.busy = false;
+  }
+
+  // ---------- vue panoramique (360° simulé) ----------
+  // La photo est enroulée sur un cylindre de ~150° : en glissant, l'image suit la courbe sous la souris.
+  const pano = (() => {
+    const el = $('#pano'), rig = $('#panoRig');
+    const ARC = 2.25, N = SMALL ? 36 : 60;
+    let src = '', ar = 1.2, R = 900, Hc = 700, yaw = 0, pitch = 0, z = 1, ty = 0, tp = 0, tz = 1;
+    let drag = null, vel = 0, idle = 0, spots = [], onSpot = null, walking = false;
+    const limits = () => {
+      const vw = innerWidth, vh = innerHeight, d = R * z;
+      return { y: Math.max(0, ARC / 2 - Math.atan(vw / 2 / d) - 0.015), p: Math.max(0, Math.atan(Hc / 2 / R) - Math.atan(vh / 2 / d) - 0.01) };
+    };
+        function build() {
+      const vw = innerWidth, vh = innerHeight;
+      R = Math.max(vw / 2 / Math.tan(0.62), vh * 1.04 * ar / ARC);
+      Hc = R * ARC / ar;
+      rig.innerHTML = '';
+      const d = ARC / N, sw = 2 * R * Math.tan(d / 2) + 1.2;
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < N; i++) {
+        const s = document.createElement('div'); s.className = 'strip';
+        const a = -ARC / 2 + d * (i + 0.5);
+        s.style.cssText = `width:${sw}px;height:${Hc}px;margin:${-Hc / 2}px 0 0 ${-sw / 2}px;background-image:url("${src}");background-size:${R * ARC}px ${Hc}px;background-position:${-(i * d * R) + (sw - d * R) / 2}px 0;transform:rotateY(${-a}rad) translateZ(${-R}px)`;
+        frag.appendChild(s);
+      }
+      // flèches au sol : posées à plat, devant soi, dans la direction de la pièce voisine
+      const D = R * 0.62, fy = vh * (isPortrait() ? 0.075 : 0.135);
+      const amax = Math.min(0.46, Math.atan(vw / 2 / R) * (isPortrait() ? 0.5 : 0.72), ARC / 2 - 0.42);
+      for (const [id, x, label] of spots) {
+        const h = document.createElement('div'); h.className = 'hs';
+        const a = Math.max(-amax, Math.min(amax, (x / 100 - 0.5) * ARC));
+        h.style.transform = `rotateY(${-a}rad) translateZ(${-D}px) translateY(${fy}px)`;
+        h.innerHTML = `<button type="button" class="spot" aria-label="Aller vers : ${label}"><span class="steps" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="pt"><b></b></span><span class="lab">${label}</span></button>`;
+        h.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); walk(a, id); });
+        frag.appendChild(h);
+      }
+      rig.appendChild(frag);
+      apply();
+    }
+    function apply() {
+      const d = R * z;
+      el.style.perspective = d + 'px';
+      rig.style.transform = `translateZ(${d}px) rotateX(${pitch}rad) rotateY(${yaw}rad)`;
+    }
+    // on marche vers la flèche : la vue se tourne vers elle et avance, puis la pièce suivante s'ouvre
+    async function walk(a, id) {
+      if (walking) return;
+      walking = true; idle = performance.now() + 4000;
+      const L = limits();
+      ty = Math.max(-L.y, Math.min(L.y, a)); tp = 0.06; tz = 1.75;
+      await wait(reduce ? 0 : 620);
+      walking = false;
+      onSpot?.(id);
+    }
+    function open(url, hotspots, cb, img, opts = {}) {
+      src = url; spots = hotspots; onSpot = cb; ar = img.naturalWidth / img.naturalHeight || 1.2;
+      z = opts.z ?? (reduce ? 1 : 1.16); tz = 1; tp = 0; pitch = 0; idle = performance.now();
+      build();
+      const L = limits(); yaw = opts.yaw ?? (reduce ? 0 : -L.y * 0.5); ty = opts.yaw ?? L.y * 0.12; apply();
+    }
+    const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+    function tick(now) {
+      if (state.view === 'room' || state.view === 'enter-room') {
+        const L = limits();
+        if (!drag && !walking) {
+          ty += vel; vel *= 0.92;
+          if (now - idle > 4000) ty = L.y * 0.7 * Math.sin((now - idle - 4000) / 6000);
+        }
+        ty = clamp(ty, L.y); tp = clamp(tp, L.p);
+        const k = walking ? 0.09 : drag ? 0.5 : 0.08;
+        yaw += (ty - yaw) * k; pitch += (tp - pitch) * k; z += (tz - z) * (walking ? 0.07 : 0.06);
+        apply();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.hs')) return;
+      drag = { x: e.clientX, y: e.clientY }; vel = 0; el.classList.add('drag'); el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      idle = performance.now();
+      if (!drag) return;
+      // 1 pour 1 : le point saisi reste sous le doigt, l'image glisse sur sa courbe
+      const k = 1 / (R * z), dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k;
+      ty -= dx; tp += dy; vel = -dx * 0.4;
+      drag = { x: e.clientX, y: e.clientY };
+    });
+    const up = () => { drag = null; el.classList.remove('drag'); };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('wheel', (e) => { e.preventDefault(); idle = performance.now(); tz = Math.max(1, Math.min(1.8, tz * (1 - e.deltaY * 0.0012))); }, { passive: false });
+    return { open, build: () => src && build(), nudge: () => { idle = performance.now(); } };
+  })();
+
+  // ---------- visionneuse 360° : vraie image équirectangulaire, on regarde partout (WebGL) ----------
+  const sphere = (() => {
+    const cv = $('#sphere');
+    const gl = cv.getContext('webgl', { antialias: false, alpha: false }) || cv.getContext('experimental-webgl');
+    if (!gl) return null;
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `precision highp float;varying vec2 v;uniform sampler2D tex;uniform vec2 ang;uniform vec2 fov;
+      void main(){
+        vec3 d=normalize(vec3(v.x*fov.x,v.y*fov.y,-1.));
+        float cp=cos(ang.y),sp=sin(ang.y),cy=cos(ang.x),sy=sin(ang.x);
+        d=vec3(d.x,d.y*cp-d.z*sp,d.y*sp+d.z*cp);
+        d=vec3(d.x*cy-d.z*sy,d.y,d.x*sy+d.z*cy);
+        float u=fract(atan(d.x,-d.z)/6.2831853+.5), w=.5-asin(clamp(d.y,-1.,1.))/3.1415927;
+        gl_FragColor=texture2D(tex,vec2(u,w));
+      }`));
+    gl.linkProgram(pr); gl.useProgram(pr);
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const uAng = gl.getUniformLocation(pr, 'ang'), uFov = gl.getUniformLocation(pr, 'fov');
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b));
+    const MAXT = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), SMALL ? 4096 : 8192);
+    const D = Math.PI / 180;
+    let yaw = 0, pitch = 0, fov = 72, ty = 0, tp = 0, tf = 72, vy = 0, vp = 0, drag = null, pinch = null, idle = 0, live = false;
+    const pts = new Map();
+    // Flèches posées au sol (sur le carrelage) : elles montrent le couloir, la chambre, la salle de bain…
+    const lay = document.createElement('div'); lay.id = 'arrows'; cv.after(lay);
+    let links = [], onGo = null, front = null;
+    const PITCH_FLOOR = -21 * D;
+    function proj(lon, lat) {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const w = [Math.sin(lon) * Math.cos(lat), Math.sin(lat), -Math.cos(lon) * Math.cos(lat)];
+      const c = [w[0] * cy + w[2] * sy, w[1], -w[0] * sy + w[2] * cy];
+      const e = [c[0], c[1] * cp + c[2] * sp, -c[1] * sp + c[2] * cp];
+      if (e[2] > -0.08) return null;
+      const t = Math.tan(fov * D / 2), W = cv.clientWidth, H = cv.clientHeight, a = W / H;
+      return { x: (e[0] / -e[2] / (t * a) + 1) / 2 * W, y: (1 - e[1] / -e[2] / t) / 2 * H, z: -e[2] };
+    }
+    function setLinks(list, go) {
+      links = list || []; onGo = go; lay.innerHTML = ''; front = null;
+      for (const l of links) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'floor-arrow'; b.setAttribute('aria-label', 'Aller : ' + l.label);
+        b.innerHTML = '<i aria-hidden="true"><svg viewBox="0 0 60 60"><path class="a1" d="M12 40 L30 22 L48 40"/><path class="a2" d="M12 54 L30 36 L48 54"/></svg></i><span>' + l.label + '</span>';
+        b.addEventListener('click', (e) => { e.stopPropagation(); onGo?.(l); });
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+        l.el = b; lay.appendChild(b);
+      }
+      placeArrows();
+    }
+    function placeArrows() {
+      let best = null, bestD = 40 * D;
+      for (const l of links) {
+        const lon = l.yaw * D, p = proj(lon, PITCH_FLOOR), q = proj(lon, PITCH_FLOOR + 5 * D);
+        if (!p || !q) { l.el.style.visibility = 'hidden'; continue; }
+        const k = 0.42, dx = q.x - p.x, dy = q.y - p.y;
+        const th = Math.atan2(dx, -dy / k);
+        const sc = Math.max(0.45, Math.min(1.5, (72 / fov) * 0.9 / p.z));
+        l.el.style.visibility = '';
+        l.el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+        l.el.firstChild.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)}) scaleY(${k}) rotate(${th.toFixed(4)}rad)`;
+        let d = Math.abs(((lon - yaw) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
+        if (d < bestD) { bestD = d; best = l; }
+      }
+      if (best !== front) { front?.el.classList.remove('front'); front = best; front?.el.classList.add('front'); }
+    }
+    function upload(img) {
+      let src = img;
+      if (img.naturalWidth > MAXT) { const c = document.createElement('canvas'); c.width = MAXT; c.height = MAXT / 2; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); src = c; }
+      gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+    }
+    function size() {
+      const r = Math.min(devicePixelRatio || 1, SMALL ? 1.75 : 2), w = Math.round(innerWidth * r), h = Math.round(innerHeight * r);
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      gl.viewport(0, 0, w, h);
+    }
+    const baseFov = () => (isPortrait() ? 92 : 72);
+    function draw() {
+      const t = Math.tan(fov * D / 2), a = cv.width / cv.height;
+      gl.uniform2f(uAng, yaw, pitch); gl.uniform2f(uFov, t * a, t);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (links.length) placeArrows();
+    }
+    function tick(now) {
+      if (live && (state.view === 'room' || state.view === 'enter-room')) {
+        if (!drag && !pinch) {
+          ty += vy; tp += vp; vy *= 0.93; vp *= 0.9;
+          if (now - idle > 3500) ty += 0.0009; // tourne doucement tout seul quand on ne touche plus
+        }
+        const lim = Math.max(0, (90 - fov / 2 - 2) * D); tp = Math.max(-lim, Math.min(lim, tp));
+        const k = drag || pinch ? 0.45 : 0.1;
+        yaw += (ty - yaw) * k; pitch += (tp - pitch) * k; fov += (tf - fov) * 0.08;
+        draw();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+    function open(img, opts = {}) {
+      upload(img); size();
+      const f0 = baseFov();
+      yaw = ty = (opts.yaw ?? 0) * D; pitch = tp = 0; vy = vp = 0;
+      fov = reduce ? f0 : f0 * 0.7; tf = f0; // petite entrée dans la pièce
+      idle = performance.now(); live = true; draw();
+    }
+    const stop = () => { live = false; setLinks([]); };
+    const perPx = () => (fov * D) / cv.clientHeight;
+    cv.addEventListener('pointerdown', (e) => {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { cv.setPointerCapture(e.pointerId); } catch {} idle = performance.now();
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), f: tf }; drag = null; }
+      else { drag = { x: e.clientX, y: e.clientY }; vy = vp = 0; cv.classList.add('drag'); }
+    });
+    cv.addEventListener('pointermove', (e) => {
+      idle = performance.now();
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; tf = Math.max(35, Math.min(100, pinch.f * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)))); return; }
+      if (!drag) return;
+      const k = perPx(), dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k;
+      ty -= dx; tp += dy; vy = -dx * 0.35; vp = dy * 0.35;
+      const lim = Math.max(0, (90 - fov / 2 - 2) * D); tp = Math.max(-lim, Math.min(lim, tp));
+      yaw = ty; pitch = tp; draw(); // l'image suit le doigt tout de suite
+      drag = { x: e.clientX, y: e.clientY };
+    });
+    const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) { drag = null; cv.classList.remove('drag'); } };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); idle = performance.now(); tf = Math.max(35, Math.min(100, tf * (1 + e.deltaY * 0.001))); }, { passive: false });
+    addEventListener('keydown', (e) => {
+      if (!live) return;
+      const s = 6 * D;
+      if ((e.key === 'ArrowUp' || e.key === 'Enter') && front && !e.target.closest?.('button, a, input')) { e.preventDefault(); onGo?.(front); return; }
+      if (e.key === 'ArrowLeft' || e.key === 'q' || e.key === 'a') ty -= s; else if (e.key === 'ArrowRight' || e.key === 'd') ty += s; else if (e.key === 'ArrowUp' || e.key === 'z' || e.key === 'w') tp += s; else if (e.key === 'ArrowDown' || e.key === 's') tp -= s; else return;
+      idle = performance.now();
+    });
+    addEventListener('resize', () => { if (live) { size(); tf = baseFov(); } });
+    return { open, stop, setLinks, get view() { return { yaw: +(yaw / D).toFixed(1), pitch: +(pitch / D).toFixed(1), fov: +fov.toFixed(1) }; } };
+  })();
+  window.__sky360 = sphere;
+
+  // Marche façon Matterport (walk3d.js) : points de vue posés sur leur profondeur réelle.
+  const walk = window.SkyWalk || null;
+  if (walk) {
+    $('#sphere').after(walk.canvas);
+    walk.onArrive = (n) => {
+      if (state.tour !== 'apt') return;
+      const id = n.room === 'ch1' && state.room?.id === 'ch2' ? 'ch2' : n.room;
+      const r = RLIST.find((x) => x.id === id);
+      if (r && r !== state.room) { state.room = r; state.angle = 0; buildBar(r); }
+      $('#rbRoom').textContent = r ? r.name : n.room === 'couloir' ? 'Couloir' : state.room?.name || '';
+    };
+  }
+  const walkable = (r) => walk && state.tour === 'apt' && walk.has(r.id) && (state.angle || 0) % viewsOf(r).length === 0;
+
+  // Images 360° des pièces (équirectangulaires 2:1). Une pièce sans image 360 garde sa photo.
+  // r.pano : vue 360 rendue depuis la scène 3D (source/scene_demo/sky180_final.blend).
+  const pano360Of = (r) => r.pano || null;
+
+  const aptDots = () => (state.floor === PH_FLOOR ? DOTS.ph || DOTS.apt : DOTS.apt);
+  const roomsOf = () => (state.tour === 'apt' ? RLIST : COMMONS);
+  // vues d'une pièce : la 360 d'abord (si elle existe), puis les rendus du promoteur
+  const viewsOf = (r) => [...(pano360Of(r) ? [pano360Of(r)] : []), ...r.img.map((k) => `assets/rooms/${k}.jpg`)];
+  const imgFor = (r, a) => { const v = viewsOf(r); return v[a % v.length]; };
+
+  // r.links = [{ to: 'ch1', yaw: 120 }] : yaw = angle (°) où se trouve le passage dans l'image 360 (lu avec __sky360.view)
+  const linksOf = (r) => (r.links || r.go.map(([to, x]) => ({ to, yaw: (x - 50) * 3.6 })))
+    .map((l) => { const x = roomsOf().find((y) => y.id === l.to); return x && { ...l, room: x, label: l.label || x.name }; }).filter(Boolean);
+  function openPano(r, img, opts) {
+    if (walkable(r)) {
+      roomLayer.classList.add('is3d'); roomLayer.classList.remove('is360'); sphere?.stop(); pano.close?.();
+      $('#rbHint').textContent = coarse ? 'Touchez le sol pour avancer · glissez pour regarder autour' : 'Cliquez au sol pour avancer · glissez pour regarder autour';
+      return walk.open(r.id, opts?.walk || {});
+    }
+    roomLayer.classList.remove('is3d'); walk?.stop();
+    $('#rbHint').textContent = 'Glissez pour regarder tout autour · le plan vous mène aux autres pièces';
+    const is360 = sphere && img.naturalWidth >= img.naturalHeight * 1.9;
+    roomLayer.classList.toggle('is360', !!is360);
+    if (is360) { sphere.open(img, opts); sphere.setLinks(linksOf(r), (l) => l.room !== state.room && switchRoom(l.room)); return; }
+    sphere?.stop();
+    // photo classique : plus de petits pas au sol, on change de pièce par le plan
+    pano.open(img.src, [], null, img, opts);
+  }
+  function buildBar(r) {
+    const n = state.floor;
+    $('#rbFloor').textContent = state.tour === 'apt' ? `Étage ${n} · Appartement ${aptNo(n, state.apt)}` : `SKY 180 · ${r.sub}`;
+    $('#rbRoom').textContent = r.name;
+    $('#rbBack').textContent = state.tour === 'apt' ? 'Retour à la maquette' : 'Retour à la tour';
+    const chips = $('#rbChips'); chips.innerHTML = '';
+    const nv = viewsOf(r).length;
+    if (nv > 1) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'alt glass'; b.textContent = (state.angle % nv) === 0 && pano360Of(r) ? `Photos du promoteur (${nv - 1})` : `Autre vue ${(state.angle % nv) + 1}/${nv}`;
+      b.addEventListener('click', () => switchRoom(r, state.angle + 1));
+      chips.appendChild(b);
+    }
+    for (const x of roomsOf()) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'glass'; b.textContent = x.name;
+      if (x === r) b.setAttribute('aria-current', 'true');
+      b.addEventListener('click', () => x !== state.room && switchRoom(x));
+      chips.appendChild(b);
+    }
+    roomBar.classList.add('on'); roomBar.setAttribute('aria-hidden', 'false');
+    buildMini(r);
+  }
+  // Mini-plan : la maquette en petit, la pièce actuelle pulse, les autres points mènent aux pièces.
+  const mini = $('#miniPlan'), miniDots = $('#miniDots');
+  function buildMini(r) {
+    if (state.tour !== 'apt') { mini.classList.remove('on'); return; }
+    miniDots.innerHTML = '';
+    mini.querySelector('img').src = state.floor === PH_FLOOR ? 'assets/apt_ph_mini.jpg' : 'assets/apt_mini.jpg';
+    for (const x of RLIST) {
+      const p = aptDots()[x.id]; if (!p) continue;
+      const b = document.createElement('button');
+      b.type = 'button'; b.title = x.name; b.setAttribute('aria-label', x === r ? `${x.name} (vous êtes ici)` : `Aller : ${x.name}`);
+      b.style.left = p[0] + '%'; b.style.top = p[1] + '%';
+      b.innerHTML = '<i></i>';
+      if (x === r) b.className = 'here'; else b.addEventListener('click', () => switchRoom(x));
+      miniDots.appendChild(b);
+    }
+    mini.classList.add('on');
+  }
+
+  // Depuis la maquette : plongée 3D dans la pièce, puis la photo s'ouvre en vue panoramique.
+  async function enterRoom(r) {
+    if (state.busy) return;
+    state.busy = true; state.room = r; state.angle = 0;
+    const imgP = loadImg(imgFor(r, 0));
+    warm(CLIPS['r_' + r.id]?.rev);
+    panelOff(); dotsOff(AP);
+    const c = CLIPS['r_' + r.id];
+    let played = false;
+    if (c && !reduce) { atFrame(AP, 600); await wait(600); played = await playClip(c.src, c.rate); }
+    if (played) {
+      await flashOn(260);
+      openPano(r, await imgP); show(roomLayer); hide(AP.layer); endClip();
+      setView('enter-room'); flashOff();
+    } else {
+      const base = dollRest(), p = DOTS.apt[r.id] || [50, 50], kz = 2.6;
+      const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
+      setT(AP.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, reduce ? 0 : 1000);
+      const img = await imgP;
+      await wait(reduce ? 0 : 550);
+      roomLayer.style.transition = 'opacity .6s ease'; roomLayer.style.opacity = 0;
+      openPano(r, img); show(roomLayer); setView('enter-room');
+      roomLayer.getBoundingClientRect(); roomLayer.style.opacity = 1;
+      await wait(reduce ? 0 : 650);
+      hide(AP.layer);
+    }
+    setT(AP.plane, dollRest());
+    buildBar(r); setView('room');
+    state.busy = false;
+  }
+
+  // D'une pièce à l'autre (ou autre vue de la même pièce) : fondu au noir.
+  async function switchRoom(r, angle = 0) {
+    if (state.busy || !r) return;
+    if (walk?.live && angle === 0 && state.tour === 'apt' && walk.has(r.id)) {
+      state.room = r; state.angle = 0; syncCaps(); buildBar(r);
+      walk.goRoom(r.id);
+      return;
+    }
+    state.busy = true;
+    const imgP = loadImg(imgFor(r, angle));
+    roomBar.classList.remove('on');
+    await flashOn(340);
+    const img = await imgP;
+    state.room = r; state.angle = angle; syncCaps();
+    openPano(r, img); flashOff();
+    buildBar(r);
+    state.busy = false;
+  }
+
+  // ---------- la porte : film 3D, numéro sur la plaque, son, puis le salon ----------
+  const doorFilm = $('#doorFilm'), doorStage = $('#doorStage'), doorNum = $('#doorNum');
+  let plateP = null;
+  const loadPlate = () => (plateP ||= CLIPS.door?.plate ? fetch(CLIPS.door.plate).then((r) => r.json()).catch(() => null) : Promise.resolve(null));
+  const soundBtn = $('#doorSound');
+  SFX.onChange((on) => { soundBtn.textContent = on ? 'Son activé' : 'Son coupé'; soundBtn.setAttribute('aria-pressed', String(on)); });
+  soundBtn.addEventListener('click', () => SFX.set(!SFX.on));
+  const sndBtn = $('#sndBtn');
+  SFX.onChange((on) => { sndBtn.setAttribute('aria-pressed', String(on)); sndBtn.setAttribute('aria-label', on ? 'Couper le son' : 'Activer le son'); });
+  sndBtn.addEventListener('click', () => { SFX.set(!SFX.on); if (SFX.on) SFX.lightOn(); });
+  function layoutDoor() {
+    const vw = innerWidth, vh = innerHeight, s = isPortrait() ? Math.max(vw / 1280, vh * 0.74 / 720) : Math.max(vw / 1280, vh / 720);
+    Object.assign(doorStage.style, { width: 1280 * s + 'px', height: 720 * s + 'px', left: (vw - 1280 * s) / 2 + 'px', top: (vh - 720 * s) / (isPortrait() ? 2.4 : 2) + 'px' });
+  }
+  // On arrive devant la porte (le film s'arrête face à elle) avec toutes les informations de l'appartement.
+  // « Ouvrir la porte » : le vrai son de la porte, le film reprend, puis le salon en 360°.
+  const DOOR_CUT = 1.98;           // juste avant que l'intérieur (ancien salon) apparaisse
+  const DOOR_STOP = 1.33;          // le film est immobile devant la porte fermée
+  const doorInfo = $('#doorInfo');
+  let doorBusy = false, plateTrack = [], doorLoop = 0;
+  function plateTick() {
+    cancelAnimationFrame(doorLoop);
+    const step = () => {
+      if (!door.classList.contains('on')) return;
+      const t = doorFilm.currentTime, p = plateTrack[Math.min(plateTrack.length - 1, Math.round(t * 24))];
+      if (p) {
+        const w = doorStage.clientWidth;
+        Object.assign(doorNum.style, { left: p[0] + '%', top: p[1] + '%', fontSize: (p[2] / 100) * w * 0.3 + 'px' });
+        doorNum.classList.add('on');
+      } else doorNum.classList.remove('on');
+      doorLoop = requestAnimationFrame(step);
+    };
+    step();
+  }
+  async function loadDoorFilm() {
+    const c = CLIPS.door; if (!c) throw new Error('pas de film');
+    const [src, plate] = await Promise.all([warm(c.src), loadPlate()]);
+    plateTrack = plate?.plate || [];
+    if (doorFilm.dataset.src !== src) {
+      doorFilm.src = src; doorFilm.dataset.src = src;
+      await new Promise((res, rej) => { doorFilm.oncanplay = res; doorFilm.onerror = rej; doorFilm.load(); });
+    }
+  }
+  function fillDoorInfo() {
+    const n = state.floor, k = state.apt, T = TYPES[typeOf(n, k)], av = isAvail(n, k) || n === PH_FLOOR;
+    $('#diEyebrow').textContent = `Étage ${n} · SKY 180`;
+    $('#diTitle').textContent = aptTitle(n, k);
+    const st = $('#diStatus'); st.textContent = av ? 'Disponible' : 'Déjà réservé · visite du modèle'; st.className = 'p-status' + (av ? ' av' : '');
+    $('#diSpecs').innerHTML = [[T.beds, 'Chambres'], [T.baths, 'Salles d’eau'], [T.sf, 'm²']].map(([x, y]) => `<div><strong>${x}</strong><span>${y}</span></div>`).join('');
+    $('#diRooms').textContent = RLIST.map((r) => r.name).join(' · ');
+    $('#cta').href = waLink(`Bonjour, je suis intéressé par : ${aptTitle(n, k)} (${T.name}) à SKY 180.`);
+  }
+  const infoOn = () => { doorInfo.classList.add('on'); doorInfo.setAttribute('aria-hidden', 'false'); };
+  const infoOff = () => { doorInfo.classList.remove('on'); doorInfo.setAttribute('aria-hidden', 'true'); };
+
+  // ---------- mode vidéo : le film drone FPV, plein cadre, avec le son ----------
+  const film = $('#film'), filmVid = $('#filmVid');
+  let filmIdle = 0;
+  if (CLIPS.film?.src) $('#diFilm').hidden = false;
+  const filmWake = () => { film.classList.remove('idle'); clearTimeout(filmIdle); filmIdle = setTimeout(() => film.classList.add('idle'), 2200); };
+  function openFilm() {
+    const c = CLIPS.film; if (!c) return;
+    if (filmVid.dataset.src !== c.src) { filmVid.src = c.src; filmVid.dataset.src = c.src; if (c.poster) filmVid.poster = c.poster; }
+    filmVid.currentTime = 0; filmVid.muted = false;
+    film.classList.add('on'); film.setAttribute('aria-hidden', 'false'); filmWake();
+    filmVid.play().catch(() => { filmVid.muted = true; filmVid.play().catch(() => {}); });
+  }
+  function closeFilm() {
+    if (!film.classList.contains('on')) return false;
+    filmVid.pause(); clearTimeout(filmIdle); film.classList.remove('on', 'idle'); film.setAttribute('aria-hidden', 'true');
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    return true;
+  }
+  $('#diFilm').addEventListener('click', openFilm);
+  $('#filmClose').addEventListener('click', closeFilm);
+  filmVid.addEventListener('ended', closeFilm);
+  filmVid.addEventListener('click', () => { filmWake(); filmVid.paused ? filmVid.play() : filmVid.pause(); });
+  film.addEventListener('pointermove', filmWake);
+  // casque VR (Quest, Pico…) ou téléphone : plein écran, en paysage si possible
+  $('#filmVR').addEventListener('click', async () => {
+    try { await (film.requestFullscreen?.() || filmVid.webkitEnterFullscreen?.()); } catch {}
+    try { await screen.orientation?.lock?.('landscape'); } catch {}
+  });
+
+  // Le vrai passage de la porte : un clip rendu dans la scène 3D qui s'arrête EXACTEMENT sur la vue de départ
+  // de la marche (même point, même regard, même cadre) : la marche prend le relais sans saut.
+  const doorIn = $('#doorIn');
+  let doorInP = null;
+  function armDoorIn() {
+    const src = CLIPS.doorin?.src;
+    if (!src || reduce || !walk) return Promise.resolve(false);
+    return (doorInP ||= (async () => {
+      const url = await warm(src);
+      if (doorIn.dataset.src !== url) {
+        doorIn.src = url; doorIn.dataset.src = url;
+        await new Promise((res, rej) => { doorIn.oncanplaythrough = res; doorIn.onerror = rej; doorIn.load(); });
+      }
+      return true;
+    })().catch(() => { doorInP = null; return false; }));
+  }
+  // le clip est en 1920×1080, champ vertical 75°, affiché « cover » : champ réellement visible à l'écran
+  const clipFov = () => { const vw = innerWidth, vh = innerHeight, s = Math.max(vw / 1920, vh / 1080); return (2 * Math.atan(Math.tan((37.5 * Math.PI) / 180) * (vh / (1080 * s))) * 180) / Math.PI; };
+
+  async function atDoor(k) {
+    if (state.busy) return;
+    const ch = APTS[k];
+    state.busy = true; state.apt = k; RLIST = roomsFor(typeOf(state.floor, k));
+    const num = aptNo(state.floor, k);
+    preload(imgFor(RLIST[0], 0)); SFX.load(DOOR_SND); SFX.load(CLICK_SND); armDoorIn();
+    loaded(AP.img, aptImgOf(state.floor)).catch?.(() => {}); // la maquette doit être prête pour « Retour à la maquette »
+    const fromFloor = state.view === 'floor' && DOTS.floor[k] && !reduce;
+    panelOff(); dotsOff(FL); fillDoorInfo();
+    let zoomed = Promise.resolve();
+    if (fromFloor) {
+      // la caméra plonge sur l'appartement choisi dans le plateau, puis on arrive devant sa porte
+      setView('zoom');
+      const base = dollRest(), p = DOTS.floor[k], kz = 3.2;
+      const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
+      setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, 1300, EASE_OPEN);
+      zoomed = wait(1000);
+    }
+    doorNum.textContent = num; $('#doorCapNum').textContent = num;
+    try { await loadDoorFilm(); } catch {}
+    await zoomed;
+    layoutDoor();
+    if (fromFloor) setTimeout(() => setT(FL.plane, dollRest()), 700);
+    door.classList.add('on'); door.setAttribute('aria-hidden', 'false'); setView('door');
+    plateTick();
+    if (!reduce && doorFilm.readyState >= 2) {
+      doorFilm.currentTime = 0; $('#doorCaption').classList.add('on');
+      try { await doorFilm.play(); } catch {}
+      while (!doorFilm.paused && doorFilm.currentTime < DOOR_STOP - 0.02) await wait(16);
+      doorFilm.pause();
+      $('#doorCaption').classList.remove('on');
+    } else { try { doorFilm.currentTime = DOOR_STOP; } catch {} }
+    infoOn();
+    state.busy = false;
+  }
+
+  // Ouvre la porte : depuis la carte devant la porte, ou depuis la maquette (le film part alors du début).
+  async function openDoor() {
+    if (state.busy || doorBusy) return;
+    state.busy = true; doorBusy = true;
+    const r = (walk && RLIST.find((x) => x.id === 'entree')) || RLIST[0], imgP = loadImg(imgFor(r, 0));
+    infoOff(); panelOff(); dotsOff(AP);
+    const inReady = armDoorIn();
+    let finished = false, pushing = false, entering = false;
+    const pushThrough = async () => {
+      if (pushing || reduce) return; pushing = true;
+      doorFilm.pause(); doorNum.classList.remove('on'); $('#doorCaption').classList.remove('on');
+      Object.assign(doorFilm.style, { transformOrigin: '57% 48%', transition: 'transform 900ms cubic-bezier(0.55, 0, 0.25, 1), filter 900ms ease', transform: 'scale(2.4)', filter: 'brightness(2.6) saturate(0.8) blur(2px)' });
+      await wait(520);
+    };
+    const finish = async () => {
+      if (finished) return; finished = true;
+      const img = await imgP;
+      state.room = r; state.angle = 0;
+      openPano(r, img, { yaw: 0, z: 1.0, walk: { yaw: 90 } }); show(roomLayer); hide(AP.layer); hide(FL.layer); setView('enter-room');
+      door.classList.add('out');
+      await wait(reduce ? 0 : 900);
+      doorFilm.pause(); door.className = ''; door.setAttribute('aria-hidden', 'true');
+      Object.assign(doorFilm.style, { transition: '', transform: '', filter: '', transformOrigin: '' });
+      $('#doorCaption').classList.remove('on'); doorNum.classList.remove('on');
+      buildBar(r); setView('room');
+      state.busy = false; doorBusy = false;
+    };
+    // la porte s'ouvre : fondu vers le clip rendu (on franchit le seuil), qui se pose sur la vue de la marche
+    const goIn = async () => {
+      if (entering || pushing || finished) return;
+      const ready = await Promise.race([inReady, wait(40).then(() => false)]);
+      if (!ready) { pushThrough().then(finish); return; }
+      entering = true;
+      doorNum.classList.remove('on'); $('#doorCaption').classList.remove('on');
+      doorIn.currentTime = 0; doorIn.style.transition = 'none'; doorIn.style.opacity = 0;
+      try { await doorIn.play(); } catch { entering = false; pushThrough().then(finish); return; }
+      Object.assign(doorFilm.style, { transformOrigin: '57% 48%', transition: 'transform 700ms cubic-bezier(0.45, 0, 0.55, 1)', transform: 'scale(1.18)' });
+      requestAnimationFrame(() => { doorIn.style.transition = 'opacity 420ms ease'; doorIn.style.opacity = 1; });
+      // la marche se prépare sous la porte, déjà au bon endroit et au bon cadre
+      const img = await imgP;
+      state.room = r; state.angle = 0;
+      const walkP = Promise.resolve(openPano(r, img, { yaw: 0, z: 1.0, walk: { yaw: 90, fov: clipFov() } }));
+      show(roomLayer); hide(AP.layer); hide(FL.layer); setView('enter-room');
+      setTimeout(() => doorFilm.pause(), 450);
+      await Promise.all([walkP.catch(() => {}), new Promise((res) => {
+        const chk = () => (doorIn.ended || doorIn.currentTime >= (doorIn.duration || 9) - 0.04 ? res() : requestAnimationFrame(chk)); chk();
+      })]);
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      finished = true;
+      door.style.transition = 'opacity 260ms linear'; door.classList.add('out');
+      await wait(280);
+      doorFilm.pause(); doorIn.pause(); door.className = ''; door.style.transition = ''; door.setAttribute('aria-hidden', 'true');
+      doorIn.style.transition = 'none'; doorIn.style.opacity = 0;
+      Object.assign(doorFilm.style, { transition: '', transform: '', filter: '', transformOrigin: '' });
+      buildBar(r); setView('room');
+      state.busy = false; doorBusy = false;
+    };
+    let ok = false;
+    if (CLIPS.door && !reduce) {
+      try {
+        await loadDoorFilm();
+        if (!door.classList.contains('on')) {
+          doorNum.textContent = $('#doorCapNum').textContent = aptNo(state.floor, state.apt);
+          layoutDoor(); door.classList.add('on'); door.setAttribute('aria-hidden', 'false');
+          doorFilm.currentTime = 0; plateTick();
+        }
+        let rang = false;
+        if (doorFilm.currentTime >= DOOR_STOP - 0.05) { SFX.door(); rang = true; }
+        await doorFilm.play();
+        ok = true;
+        const watch = () => {
+          if (finished) return;
+          const t = doorFilm.currentTime;
+          if (!rang && t >= DOOR_STOP - 0.02) { rang = true; SFX.door(); }
+          // la porte s'entrouvre : on coupe AVANT de voir l'intérieur du vieux film (ancien salon)
+          // et on avance dans la lumière de l'entrebâillement jusqu'à la vraie scène.
+          if (t >= DOOR_CUT - 0.22) { goIn(); return; }
+          requestAnimationFrame(watch);
+        };
+        watch();
+        doorFilm.onended = () => { if (!entering) finish(); };
+        $('#doorSkip').onclick = () => { if (entering) { try { doorIn.currentTime = Math.max(0, (doorIn.duration || 0) - 0.05); } catch {} } else pushThrough().then(finish); };
+      } catch { ok = false; }
+    }
+    if (!ok) { SFX.door(); await flashOn(400); flashOff(); finish(); }
+  }
+
+  // Devant la porte : revenir à l'étage, ou voir la maquette 3D de l'appartement.
+  async function leaveDoor(to) {
+    if (state.busy) return;
+    infoOff(); door.classList.add('out');
+    await wait(reduce ? 0 : 600);
+    doorFilm.pause(); door.className = ''; door.setAttribute('aria-hidden', 'true'); doorNum.classList.remove('on');
+    if (to === 'plan') { setView('floor'); return enterApt(state.apt); }
+    setView('floor'); buildFloorUI(state.floor); panelOn(); dotsOn(FL);
+  }
+  $('#diOpen').addEventListener('click', () => openDoor());
+  $('#diPlan').addEventListener('click', () => leaveDoor('plan'));
+  $('#diBack').addEventListener('click', () => leaveDoor('floor'));
+  $('#diShare').addEventListener('click', () => share());
+
+  // Espaces communs : depuis la tour.
+  async function openCommons(id) {
+    if (state.busy) return;
+    if (state.view !== 'tower' && state.view !== 'room') { await home(); return openCommons(id); }
+    state.busy = true; setHover(null);
+    const r = COMMONS.find((x) => x.id === id), imgP = loadImg(imgFor(r, 0));
+    await flashOn(380);
+    state.tour = 'com'; state.room = r; state.angle = 0;
+    openPano(r, await imgP); show(roomLayer); hide(towerLayer); hide(FL.layer); hide(AP.layer);
+    setView('room'); flashOff(); buildBar(r);
+    state.busy = false;
+  }
+
+  // ---------- retour ----------
+  async function back() {
+    if (state.busy) return;
+    if (state.view === 'door') return leaveDoor('floor');
+    state.busy = true;
+    if (state.view === 'room' && state.tour === 'com') {
+      roomBar.classList.remove('on');
+      await flashOn(380);
+      hide(roomLayer); walk?.stop(); state.tour = 'apt';
+      currentTower = towerRest(); setT(towerPlane, currentTower); show(towerLayer);
+      setView('tower'); flashOff();
+    } else if (state.view === 'room') {
+      const r = state.room, c = CLIPS['r_' + r.id];
+      roomBar.classList.remove('on');
+      atFrame(AP); AP.layer.style.opacity = 1;
+      let played = false;
+      if (c?.rev && !reduce) {
+        await flashOn(300);
+        played = await playClip(c.rev, 1.3, () => { flashOff(); hide(roomLayer); walk?.stop(); });
+        if (played) { show(AP.layer); endClip(); }
+      }
+      if (!played) {
+        show(AP.layer); flashOff();
+        roomLayer.style.transition = 'opacity .6s ease'; roomLayer.style.opacity = 0;
+        await wait(600); hide(roomLayer); walk?.stop(); roomLayer.style.opacity = '';
+      }
+      const rest = dollRest(); setT(AP.plane, rest, reduce ? 0 : 900); syncDots(AP, rest);
+      buildAptUI(); setView('apt'); panelOn(); dotsOn(AP);
+    } else if (state.view === 'apt' && state.floor !== PH_FLOOR) {
+      panelOff(); dotsOff(AP);
+      const c = CLIPS.apt;
+      let played = false;
+      if (c?.rev && state.apt === '04' && !reduce) {
+        atFrame(AP, 700); await wait(700);
+        played = await playClip(c.rev, 1.4);
+        if (played) { atFrame(FL); show(FL.layer); hide(AP.layer); endClip(); }
+      }
+      if (!played) {
+        show(FL.layer); setT(FL.plane, dollRest());
+        AP.layer.style.transition = 'opacity .6s ease'; AP.layer.style.opacity = 0;
+        await wait(600); hide(AP.layer); AP.layer.style.opacity = '';
+      }
+      const rest = dollRest(); setT(FL.plane, rest, reduce ? 0 : 900); syncDots(FL, rest);
+      buildFloorUI(state.floor); setView('floor'); panelOn(); dotsOn(FL);
+    } else if (state.view === 'floor' || (state.view === 'apt' && state.floor === PH_FLOOR)) {
+      const fromPH = state.view === 'apt';
+      panelOff(); dotsOff(fromPH ? AP : FL);
+      if (fromPH) {
+        // penthouse : la maquette s'efface sur le plateau de l'étage
+        show(FL.layer); atFrame(FL);
+        AP.layer.style.transition = 'opacity .5s ease'; AP.layer.style.opacity = 0;
+        await wait(reduce ? 0 : 500); hide(AP.layer); AP.layer.style.opacity = ''; AP.layer.style.transition = '';
+      }
+      const c = CLIPS.floor;
+      currentTower = fitRect(floorCrop(state.floor), frameRect());
+      setT(towerPlane, currentTower);
+      let played = false;
+      if (c?.rev && !reduce) {
+        if (!fromPH) { atFrame(FL, 700); await wait(700); }
+        played = await playClip(c.rev, 1.25, () => hide(FL.layer));
+        if (played) {
+          // le film se fond dans la tour (pas de flash)
+          show(towerLayer); clip.style.transition = 'opacity .45s ease'; clip.style.opacity = 0;
+          await wait(450); endClip(); clip.style.transition = ''; clip.style.opacity = '';
+        }
+      }
+      if (!played) {
+        show(towerLayer);
+        FL.layer.style.transition = 'opacity .6s ease'; FL.layer.style.opacity = 0;
+        await wait(600); hide(FL.layer); FL.layer.style.opacity = '';
+      }
+      currentTower = towerRest();
+      setT(towerPlane, currentTower, reduce ? 0 : 1400, EASE_OPEN);
+      await wait(reduce ? 0 : 1400);
+      setView('tower');
+      $('#cta').href = waLink('Bonjour, je souhaite une visite privée de SKY 180.');
+    }
+    state.busy = false;
+  }
+
+  async function home() {
+    while (state.view !== 'tower') {
+      if (state.busy) { await wait(120); continue; }
+      await back();
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-action]');
+    if (!a) return;
+    e.preventDefault();
+    const k = a.dataset.action;
+    if (!revealed) reveal(k === 'home');
+    if (k === 'back') back();
+    if (k === 'home') home();
+    if (k === 'club') openCommons('sport');
+    if (k === 'commons') openCommons('hall');
+  });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !closeFilm()) back(); });
+
+  function toast(msg) {
+    const t = document.createElement('div');
+    t.className = 'toast glass'; t.textContent = msg;
+    app.appendChild(t); setTimeout(() => t.remove(), 3500);
+  }
+
+  // ---------- curseur ----------
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    cursor.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+    const hot = e.target.closest('.dot button, .hs button, button, a, .band');
+    cursor.classList.toggle('big', !!hot);
+  });
+
+  // ---------- mise en page et intro ----------
+  let currentTower = towerRest();
+  function relayout() {
+    sizePlanes();
+    if (state.view === 'tower') { currentTower = towerRest(); setT(towerPlane, currentTower); }
+    else if (state.floor) { currentTower = fitRect(floorCrop(state.floor), frameRect()); setT(towerPlane, currentTower); }
+    const rest = dollRest();
+    setT(FL.plane, rest); setT(AP.plane, rest); syncDots(FL, rest); syncDots(AP, rest);
+    if (state.view === 'room' || state.view === 'enter-room') pano.build();
+    if (door.classList.contains('on')) layoutDoor();
+    if (state.hover) showTag(state.hover, state.hoverK);
+  }
+  addEventListener('resize', relayout);
+  buildBands(); setOffImage(SIDES.a.off);
+  relayout();
+  $('#cta').href = waLink('Bonjour, je souhaite une visite privée de SKY 180.');
+
+  // Accueil : la tour reste immobile comme une photo, avec seulement son nom et ses informations.
+  // Au premier clic (ou toucher, ou touche du clavier), l'interface apparaît et la tour réagit :
+  // les étages défilent, puis les appartements réservés s'éteignent un par un, avec le son.
+  let revealed = false;
+  function reveal(animate = true) {
+    if (revealed) return;
+    revealed = true; app.dataset.clean = '0';
+    if (animate) intro(); else lightsOff(false);
+  }
+  async function intro() {
+    if (reduce) { lightsOff(false); return; }
+    SFX.dusk();
+    await wait(500);
+    floors.forEach((f, i) => setTimeout(() => {
+      if (state.hover || state.view !== 'tower') return;
+      f.el.classList.add('scan');
+      setTimeout(() => f.el.classList.remove('scan'), 260);
+    }, i * 60));
+    await wait(FLOORS * 60 + 400);
+    if (state.mode === 'night' && state.view === 'tower') lightsOff(true);
+  }
+  $('#cover').addEventListener('click', () => reveal());
+  addEventListener('keydown', (e) => { if (!revealed && !e.metaKey && !e.ctrlKey) { e.stopImmediatePropagation(); reveal(); } }, true);
+  addEventListener('wheel', () => reveal(), { passive: true, once: true });
+  if (coarse) $('#cvGo').textContent = 'Touchez la tour pour choisir votre étage';
+  // Ouverture directe par un lien partagé
+  async function route() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    let m;
+    if ((m = h.match(/^appart-(\d{1,2})(0[1-8])$/)) && +m[1] >= 1 && +m[1] <= FLOORS) { lightsOff(false); await enterFloor(floors[+m[1] - 1], m[2]); return true; }
+    if ((m = h.match(/^etage-(\d{1,2})$/)) && +m[1] >= 1 && +m[1] <= FLOORS) { lightsOff(false); await enterFloor(floors[+m[1] - 1]); return true; }
+    if ((m = h.match(/^lieu-(\w+)$/)) && COMMONS.some((r) => r.id === m[1])) { lightsOff(false); await openCommons(m[1]); return true; }
+    return false;
+  }
+  const start = async () => {
+    v0 = 'tower';
+    if (location.hash.length > 1) { reveal(false); if (await route()) return; }
+    syncHash();
+  };
+  $('#towerNight').decode?.().then(start, start);
+  addEventListener('load', () => setTimeout(() => {
+    preload('assets/floor.jpg');
+    const b = SIDES.b; [pick(b.night), b.off].forEach(preload);
+    if (!SMALL) { // grand écran : on passe en pleine définition sans à-coup, pour des zooms nets
+      const a = SIDES[state.side];
+      loadImg(a.night).then(() => {
+        hiRes = true;
+        $('#towerDay').src = $('#towerNight').src = SIDES[state.side].night;
+      });
+    }
+  }, 1500));
+  if (coarse) $('#hintText').textContent = 'Touchez un étage ou un balcon';
+
+  // ---------- verre liquide : une loupe glisse sur le choix actif ----------
+  function lensify(group, sel) {
+    if (!group) return;
+    const lens = document.createElement('i');
+    lens.className = 'lens'; lens.setAttribute('aria-hidden', 'true');
+    group.prepend(lens);
+    const place = (instant) => {
+      const a = group.querySelector(sel);
+      if (!a || !group.offsetWidth) { lens.style.opacity = 0; return; }
+      if (instant) lens.style.transition = 'none';
+      lens.style.opacity = 1;
+      lens.style.width = a.offsetWidth + 12 + 'px';
+      lens.style.transform = `translateX(${a.offsetLeft - 6}px)`;
+      if (instant) { void lens.offsetWidth; lens.style.transition = ''; }
+    };
+    new MutationObserver(() => place(false)).observe(group, { subtree: true, attributes: true, attributeFilter: ['aria-current', 'aria-pressed'] });
+    addEventListener('resize', () => place(true));
+    document.fonts?.ready.then(() => place(true));
+    place(true);
+  }
+  lensify($('.caps'), '[aria-current="true"]');
+  lensify($('.mode'), '[aria-pressed="true"]');
+  lensify($('#filter'), '[aria-pressed="true"]');
+})();

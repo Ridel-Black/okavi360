@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SKY 180 · Kinshasa · Visite privée</title>
+<meta name="description" content="Explorez SKY 180 étage par étage. Survolez la tour, choisissez un étage ou un balcon et entrez dans l'appartement.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#16110e">
+<link rel="icon" type="image/png" href="assets/logo_icon.png">
+<link rel="preload" href="assets/fonts/Gambarino-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/Switzer-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="style.css?v=1207n">
+</head>
+<body>
+<div id="app" data-view="tower" data-mode="night" data-side="a" data-clean="1">
+
+  <!-- TOUR -->
+  <section class="layer" id="towerLayer">
+    <div class="sky-bg"></div>
+    <div class="plane" id="towerPlane">
+      <img id="wideNight" src="assets/wide_dusk.jpg" alt="" draggable="false" aria-hidden="true">
+      <div id="towerSpin">
+        <img id="towerDay" class="tw" src="assets/tower_dusk_md.jpg" alt="" draggable="false">
+        <img id="towerNight" class="tw" src="assets/tower_dusk_md.jpg" alt="La tour SKY 180 au crépuscule" draggable="false">
+        <canvas id="lights" class="tw" aria-hidden="true"></canvas>
+        <svg id="bands" viewBox="0 0 1607 2296" preserveAspectRatio="none" aria-label="Étages et balcons"></svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ÉTAGE (maquette 3D) -->
+  <section class="layer doll hidden" id="floorLayer">
+    <div class="plane" id="floorPlane">
+      <img id="floorImg" alt="" draggable="false">
+      <div class="dots" id="floorDots"></div>
+    </div>
+  </section>
+
+  <!-- APPARTEMENT (maquette 3D) -->
+  <section class="layer doll hidden" id="aptLayer">
+    <div class="plane" id="aptPlane">
+      <img id="aptImg" alt="" draggable="false">
+      <div class="dots" id="aptDots"></div>
+    </div>
+  </section>
+
+  <!-- PIÈCE (vue panoramique) -->
+  <section class="layer hidden" id="roomLayer">
+    <div id="pano"><div id="panoRig"></div></div>
+    <canvas id="sphere" aria-label="Vue 360°, glissez pour regarder tout autour"></canvas>
+  </section>
+
+  <video id="clip" class="layer hidden" muted playsinline preload="auto"></video>
+  <div id="flash" class="layer"></div>
+
+  <!-- ACCUEIL : la tour comme une photo, seulement son nom et ses informations -->
+  <button type="button" id="cover" class="cover" aria-label="Entrer dans la visite de SKY 180">
+    <span class="cv-stats">
+      <span><b>19</b>Étages résidentiels</span>
+      <span><b>8</b>Appartements par étage</span>
+      <span><b>1 – 3</b>Chambres</span>
+      <span><b>89 – 194</b>m²</span>
+      <span><b>104</b>Mètres de hauteur</span>
+      <span><b>2</b>Niveaux de club-house</span>
+    </span>
+    <span class="cv-go"><span class="cv-dot"></span><span><strong>Découvrez votre appartement</strong><em id="cvGo">Cliquez sur la tour pour choisir votre étage</em></span></span>
+  </button>
+
+  <!-- INTERFACE -->
+  <header class="top">
+    <a class="brand" href="#" data-action="home" aria-label="SKY 180, accueil">
+      <img class="b-icon" src="assets/logo_icon.png" alt="" width="25" height="40">
+      <span class="b-name">SKY 180</span>
+      <span class="b-place">Kinshasa <i>·</i> Le luxe au-delà de l’horizon</span>
+    </a>
+    <nav class="nav">
+      <div class="caps lq" role="group" aria-label="Menu">
+        <a href="#" data-action="home" aria-current="true">Résidences</a>
+        <a href="#" data-action="club">Club-house</a>
+        <a href="#" data-action="commons">Espaces communs</a>
+      </div>
+      <button type="button" class="lq round snd" id="sndBtn" aria-pressed="true" aria-label="Couper le son"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="w" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="x" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+      <a class="cta lq" id="cta" href="#" target="_blank" rel="noopener">Visite privée</a>
+    </nav>
+  </header>
+
+  <ol id="floorList" class="floor-list" aria-label="Liste des étages"></ol>
+
+  <div id="floorTag" class="floor-tag" aria-live="polite">
+    <div class="ft-line"></div>
+    <div class="ft-card glass">
+      <div class="ft-num"><span class="ft-label" id="ftLabel">Étage</span><span id="ftNum">12</span></div>
+      <div class="ft-meta">
+        <div id="ftType" class="ft-type">8 appartements</div>
+        <div id="ftSpec" class="ft-spec">1 à 3 chambres · 89 à 194 m²</div>
+        <div id="ftStatus" class="pill">Prix sur demande</div>
+      </div>
+      <button id="ftEnter" class="ft-enter btn solid" type="button">Entrer à l'étage</button>
+    </div>
+  </div>
+
+
+  <div id="hint" class="hint"><span class="hint-dot"></span><span id="hintText">Survolez un étage ou un balcon</span></div>
+  <div class="filter lq" id="filter" role="group" aria-label="Allumer seulement les appartements disponibles de ce type">
+    <span class="f-lab">Chambres</span>
+    <button type="button" data-beds="0" aria-pressed="true">Tous</button>
+    <button type="button" data-beds="1" aria-pressed="false">1</button>
+    <button type="button" data-beds="2" aria-pressed="false">2</button>
+    <button type="button" data-beds="3" aria-pressed="false">3</button>
+  </div>
+  <div class="legend" id="legend">
+    <span class="lt on"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="g" d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.1V17h5v-1.1c0-.8.4-1.5 1.1-2.1A6 6 0 0 0 12 3z"/><path class="b" d="M9.8 19.2h4.4M10.4 21.2h3.2"/></svg><em><b>Lumière allumée</b>Libre</em></span>
+    <span class="lt"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="g" d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.1V17h5v-1.1c0-.8.4-1.5 1.1-2.1A6 6 0 0 0 12 3z"/><path class="b" d="M9.8 19.2h4.4M10.4 21.2h3.2"/></svg><em><b>Lumière éteinte</b>Occupé</em></span>
+  </div>
+
+  <aside id="panel" class="panel glass" aria-hidden="true">
+    <div class="p-eyebrow" id="pEyebrow"></div>
+    <h1 class="p-title" id="pTitle"></h1>
+    <div class="p-status" id="pStatus"></div>
+    <div class="p-specs" id="pSpecs"></div>
+    <div class="p-price"><span>Prix</span><strong id="pPrice">Sur demande</strong></div>
+    <p class="p-copy" id="pCopy"></p>
+    <div class="p-rooms" id="pRooms"></div>
+    <div class="p-actions" id="pActions"></div>
+    <button type="button" class="p-share" id="pShare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/></svg><span>Partager ce lien</span></button>
+  </aside>
+
+  <div id="roomBar" class="room-bar" aria-hidden="true">
+    <button class="btn ghost glass" type="button" data-action="back" id="rbBack">Retour</button>
+    <div class="rb-title"><span id="rbFloor"></span><strong id="rbRoom"></strong><em id="rbHint">Glissez pour regarder tout autour · le plan vous mène aux autres pièces</em></div>
+    <div class="rb-chips" id="rbChips"></div>
+  </div>
+
+  <!-- Mini-plan pendant la visite -->
+  <div id="miniPlan" class="mini glass" aria-label="Plan de l'appartement">
+    <div class="mini-head"><span>Plan</span><em>vous êtes ici</em></div>
+    <div class="mini-map"><img src="assets/apt_mini.jpg" alt="" draggable="false"><div class="mini-dots" id="miniDots"></div></div>
+  </div>
+
+  <!-- La porte de l'appartement (film 3D) -->
+  <div id="door" aria-hidden="true">
+    <div class="door-stage" id="doorStage">
+      <video id="doorFilm" muted playsinline preload="auto"></video>
+      <span id="doorNum" class="door-num"></span>
+    </div>
+    <!-- le passage du seuil : clip rendu qui finit sur la vue de départ de la marche -->
+    <video id="doorIn" muted playsinline preload="auto"></video>
+    <div class="door-caption" id="doorCaption"><span>Appartement</span><strong id="doorCapNum"></strong><em>Bienvenue chez vous</em></div>
+    <!-- devant la porte fermée : toutes les informations de l'appartement -->
+    <aside class="door-info glass" id="doorInfo" aria-hidden="true">
+      <div class="p-eyebrow" id="diEyebrow"></div>
+      <h2 class="p-title" id="diTitle"></h2>
+      <div class="p-status" id="diStatus"></div>
+      <div class="p-specs" id="diSpecs"></div>
+      <div class="p-price"><span>Prix</span><strong>Sur demande</strong></div>
+      <p class="di-rooms"><span>Pièces</span><em id="diRooms"></em></p>
+      <div class="di-go">
+        <button type="button" class="btn solid di-open" id="diOpen"><span>Ouvrir la porte</span></button>
+        <button type="button" class="btn ghost di-film" id="diFilm" hidden aria-label="Mode vidéo : la visite filmée en drone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Mode vidéo · vol en drone</span></button>
+      </div>
+      <div class="di-more">
+        <button type="button" class="btn ghost" id="diPlan">Plan 3D</button>
+        <button type="button" class="btn ghost" id="diBack">Retour à l’étage</button>
+      </div>
+      <button type="button" class="p-share" id="diShare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/></svg><span>Partager ce lien</span></button>
+    </aside>
+    <div class="door-ui">
+      <button type="button" class="glass pill-btn" id="doorSound" aria-pressed="true">Son activé</button>
+      <button type="button" class="glass pill-btn" id="doorSkip">Passer</button>
+    </div>
+  </div>
+
+  <!-- mode vidéo : film drone FPV de l'appartement (vidéo plate) -->
+  <div id="film" aria-hidden="true">
+    <video id="filmVid" playsinline preload="none"></video>
+    <div class="film-ui">
+      <button type="button" class="glass pill-btn" id="filmVR">Plein écran · casque VR</button>
+      <button type="button" class="glass pill-btn" id="filmClose">Fermer</button>
+    </div>
+  </div>
+
+  <div id="cursor" aria-hidden="true"></div>
+  <div class="disclaimer">Démonstration. Rendus 3D du promoteur ; maquettes et porte recréées en 3D d’après la brochure ; vues 360° simulées à partir de photos classiques ; seconde façade simulée ; disponibilités fictives. Prix et disponibilité à confirmer auprès de Modern Construction.</div>
+</div>
+<script src="assets/dots.js?v=1207n"></script>
+<script src="assets/clips.js?v=1207n"></script>
+<script src="assets/nodes/nodes.js?v=1207n"></script>
+<script src="walk3d.js?v=1207n"></script>
+<script src="app.js?v=1207n"></script>
+</body>
+</html>

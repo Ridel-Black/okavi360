@@ -1,0 +1,5 @@
+Sons réels utilisés sur le site (licence CC0, domaine public, aucune attribution obligatoire) :
+- qubodup, « Door Open, Door Close Set » (qubodup-DoorOpen07) : poignée et pêne. https://opengameart.org/content/door-open-door-close-set
+- Oiboo, « Door Open SFX » (door_open.wav), filtré : la porte qui pivote. https://opengameart.org/content/door-open-sfx
+Montage : porte.m4a (3,4 s), calé sur assets/clips/door.mp4 à partir de 1,33 s.
+- Kenney, « Interface Sounds » (click_001.ogg), CC0 : le clic des boutons et des étages (clic.wav). https://opengameart.org/content/interface-sounds

@@ -1,0 +1,9 @@
+// Films 3D (Blender).
+// floor : clic sur un étage, les étages du dessus s'envolent (comme la démo Solenne) ; floor_rev : le retour.
+// doorin : on franchit le seuil (vraie scène 3D) et l'image s'arrête exactement sur la vue de départ de la marche.
+// door : la porte de l'appartement qui s'ouvre (coupé avant l'intérieur, qui est montré par la vraie scène).
+window.SKY_CLIPS = {
+  floor: { src: 'assets/clips/floor.mp4', rev: 'assets/clips/floor_rev.mp4', rate: 1 },
+  door: { src: 'assets/clips/door.mp4', plate: 'assets/door_plate.json' },
+  doorin: { src: 'assets/clips/doorin.mp4' },
+};
