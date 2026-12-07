@@ -265,6 +265,20 @@
     const s = Math.min(aw / (IW * 0.84), ah / (IH * 0.8));
     return { s, tx: 12 + aw / 2 - (IW / 2) * s, ty: 60 + ah / 2 - (IH / 2) * s };
   }
+  // cadrage de la maquette d'étage : selon l'angle, le plateau prend plus ou moins de place dans l'image ;
+  // on le recadre pour qu'il reste entier et centré (la caméra recule un peu dans les angles)
+  // (déclaré ici : utilisé par le cadrage avant la partie « maquette qui tourne »)
+  const SPIN = window.SKY_SPIN && window.SKY_SPIN.n ? window.SKY_SPIN : null;
+  let spinI = 0, spinBusy = null;
+  function floorRest() {
+    const b = window.SKY_SPIN?.box?.[spinI];
+    if (!b || isPortrait()) return dollRest();
+    const vw = innerWidth, vh = innerHeight, panelW = 420, aw = vw - panelW - 24, ah = vh - 96;
+    const bw = ((b[2] - b[0]) / 100) * IW, bh = ((b[3] - b[1]) / 100) * IH;
+    const s = Math.min((aw * 0.94) / bw, (ah * 0.97) / bh, dollRest().s * 1.25);
+    const cx = ((b[0] + b[2]) / 200) * IW, cy = ((b[1] + b[3]) / 200) * IH;
+    return { s, tx: 12 + aw / 2 - cx * s, ty: 60 + ah / 2 - cy * s };
+  }
   const atFrame = (d, ms = 0) => setT(d.plane, fitRect(FULL, frameRect()), ms);
   const syncDots = (d, t) => d.dots.style.setProperty('--inv', 1 / t.s);
   const sizePlanes = () => {
@@ -602,8 +616,6 @@
   const dotsOn = (d) => [...d.dots.children].forEach((x, i) => setTimeout(() => x.classList.add('on'), 110 * i));
   const dotsOff = (d) => [...d.dots.children].forEach((x) => x.classList.remove('on'));
   // ---------- maquette d'étage qui tourne (24 vues rendues, une tous les 15°) ----------
-  const SPIN = window.SKY_SPIN && window.SKY_SPIN.n ? window.SKY_SPIN : null;
-  let spinI = 0, spinBusy = null;
   const floorDot = (k) => (SPIN ? SPIN.dots[spinI]?.[k] : null) || DOTS.floor[k];
   const spinSrc = (i) => (i === 0 ? 'assets/floor.jpg' : `assets/spin/${String(i).padStart(2, '0')}.jpg`);
   const spinImgs = [];
@@ -619,6 +631,7 @@
       const p = floorDot(k); if (!p || !el) continue;
       el.style.left = (p[0] / 100) * IW + 'px'; el.style.top = (p[1] / 100) * IH + 'px';
     }
+    if (state.view === 'floor') { const r = floorRest(); setT(FL.plane, r, reduce ? 0 : 420, 'cubic-bezier(.25,.8,.3,1)'); syncDots(FL, r); }
   }
   // tourne de n crans (15° chacun), image par image, sans à-coup
   function spinBy(n, ms = 55) {
@@ -770,7 +783,7 @@
   }
   // De l'étage (rendu à l'écran) à la maquette d'un appartement : plongée douce vers son point.
   async function diveFloorToApt(k) {
-    const base = dollRest(), p = floorDot(k) || [50, 50], kz = 2.4;
+    const base = floorRest(), p = floorDot(k) || [50, 50], kz = 2.4;
     const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
     setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, reduce ? 0 : 1000);
     const fr = fitRect(FULL, frameRect());
@@ -790,6 +803,7 @@
     state.busy = true; state.floor = f.n;
     const ph = f.n === PH_FLOOR;
     setHover(null); setView('zoom');
+    spinI = 0;
     const imgReady = loaded(FL.img, 'assets/floor.jpg');
     const aptReady = ph ? loaded(AP.img, aptImgOf(f.n)) : Promise.resolve();
     preload(aptImgOf(f.n)); warm(CLIPS.floor?.rev);
@@ -833,11 +847,11 @@
     if (ph) {
       // penthouse : on plonge directement du plateau vers la maquette du duplex
       await aptReady; await diveFloorToApt('01');
-      const rest = dollRest(); setT(AP.plane, rest, reduce ? 0 : 900); syncDots(AP, rest); setT(FL.plane, dollRest());
+      const rest = dollRest(); setT(AP.plane, rest, reduce ? 0 : 900); syncDots(AP, rest); setT(FL.plane, floorRest());
       setView('apt'); panelOn(); dotsOn(AP);
       state.busy = false; return;
     }
-    const rest = dollRest();
+    const rest = floorRest();
     setT(FL.plane, rest, reduce ? 0 : 900); syncDots(FL, rest);
     setView('floor'); panelOn(); dotsOn(FL);
     state.busy = false;
@@ -885,7 +899,7 @@
       atFrame(AP); AP.layer.style.opacity = 1; show(AP.layer); hide(FL.layer); endClip();
     } else {
       await imgReady;
-      const base = dollRest(), p = floorDot(k) || [50, 50], kz = 2.4;
+      const base = floorRest(), p = floorDot(k) || [50, 50], kz = 2.4;
       const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
       setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, reduce ? 0 : 1000);
       const fr = fitRect(FULL, frameRect());
@@ -899,7 +913,7 @@
     }
     const rest = dollRest();
     setT(AP.plane, rest, reduce ? 0 : 900); syncDots(AP, rest);
-    setT(FL.plane, dollRest());
+    setT(FL.plane, floorRest());
     setView('apt'); panelOn(); dotsOn(AP);
     state.busy = false;
   }
@@ -1362,6 +1376,7 @@
   function armDoorIn() {
     const src = CLIPS.doorin?.src;
     if (!src || reduce || !walk) return Promise.resolve(false);
+    walk.warm?.('entree');   // la vue d'arrivée (et sa version fine) se télécharge pendant qu'on est devant la porte
     return (doorInP ||= (async () => {
       const url = await warm(src);
       if (doorIn.dataset.src !== url) {
@@ -1387,7 +1402,7 @@
     if (fromFloor) {
       // la caméra plonge sur l'appartement choisi dans le plateau, puis on arrive devant sa porte
       setView('zoom');
-      const base = dollRest(), p = floorDot(k), kz = 3.2;
+      const base = floorRest(), p = floorDot(k), kz = 3.2;
       const px = (p[0] / 100) * IW, py = (p[1] / 100) * IH;
       setT(FL.plane, { s: base.s * kz, tx: innerWidth / 2 - px * base.s * kz, ty: innerHeight / 2 - py * base.s * kz }, 1300, EASE_OPEN);
       zoomed = wait(1000);
@@ -1396,7 +1411,7 @@
     try { await loadDoorFilm(); } catch {}
     await zoomed;
     layoutDoor();
-    if (fromFloor) setTimeout(() => setT(FL.plane, dollRest()), 700);
+    if (fromFloor) setTimeout(() => setT(FL.plane, floorRest()), 700);
     door.classList.add('on'); door.setAttribute('aria-hidden', 'false'); setView('door');
     plateTick();
     if (!reduce && doorFilm.readyState >= 2) {
@@ -1562,11 +1577,11 @@
         if (played) { atFrame(FL); show(FL.layer); hide(AP.layer); endClip(); }
       }
       if (!played) {
-        show(FL.layer); setT(FL.plane, dollRest());
+        show(FL.layer); setT(FL.plane, floorRest());
         AP.layer.style.transition = 'opacity .6s ease'; AP.layer.style.opacity = 0;
         await wait(600); hide(AP.layer); AP.layer.style.opacity = '';
       }
-      const rest = dollRest(); setT(FL.plane, rest, reduce ? 0 : 900); syncDots(FL, rest);
+      const rest = floorRest(); setT(FL.plane, rest, reduce ? 0 : 900); syncDots(FL, rest);
       buildFloorUI(state.floor); setView('floor'); panelOn(); dotsOn(FL);
     } else if (state.view === 'floor' || (state.view === 'apt' && state.floor === PH_FLOOR)) {
       const fromPH = state.view === 'apt';
@@ -1645,8 +1660,8 @@
     sizePlanes();
     if (state.view === 'tower') { currentTower = towerRest(); setT(towerPlane, currentTower); }
     else if (state.floor) { currentTower = fitRect(floorCrop(state.floor), frameRect()); setT(towerPlane, currentTower); }
-    const rest = dollRest();
-    setT(FL.plane, rest); setT(AP.plane, rest); syncDots(FL, rest); syncDots(AP, rest);
+    const rest = dollRest(), frest = floorRest();
+    setT(FL.plane, frest); setT(AP.plane, rest); syncDots(FL, frest); syncDots(AP, rest);
     if (state.view === 'room' || state.view === 'enter-room') pano.build();
     if (door.classList.contains('on')) layoutDoor();
     if (state.hover) showTag(state.hover, state.hoverK);

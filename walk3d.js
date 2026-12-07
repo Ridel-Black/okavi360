@@ -18,6 +18,13 @@
   if (!gl) return;
   // dérivées dans le shader : repérer les triangles étirés (bords des meubles, cadres de porte) pendant qu'on avance
   const DER = !!gl.getExtension('OES_standard_derivatives');
+  // Netteté selon l'appareil : tout le monde reçoit d'abord la 360 en 4K (légère) ; une fois arrivé sur un point,
+  // la vue où l'on se trouve est remplacée par une version plus fine si l'appareil peut la tenir :
+  // 8K sur ordinateur, 6K sur téléphone récent. Les appareils modestes restent en 4K (aucun risque de plantage).
+  const MAXTEX = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+  const MEM = navigator.deviceMemory || 8;
+  const HDSUF = !DATA.hd || MAXTEX < 8192 || MEM < 3 ? null : SMALL ? (MEM >= 4 ? '_md' : null) : '_hd';
+  let hd = null; // { n, tex } : une seule vue fine à la fois en mémoire
 
   // ---------- shaders
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(o)); return o; };
@@ -98,7 +105,7 @@
       n.vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, n.vbo); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
       // image
       let src = img;
-      const MAXW = SMALL ? 2048 : Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+      const MAXW = Math.min(4096, MAXTEX);
       if (img.width > MAXW) { const k = document.createElement('canvas'); k.width = MAXW; k.height = MAXW / 2; k.getContext('2d').drawImage(img, 0, 0, MAXW, MAXW / 2); src = k; }
       n.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, n.tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -108,6 +115,29 @@
       return n;
     })().catch((e) => { n.ready = null; throw e; });
     return n.ready;
+  }
+  function mkTex(src) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+    for (const [a, b] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+    return t;
+  }
+  // remplace la vue actuelle par sa version fine, dès qu'on s'y arrête
+  let hdJob = 0;
+  async function sharpen(n) {
+    if (!HDSUF || !n || hd?.n === n) return;
+    const job = ++hdJob;
+    await new Promise((r) => setTimeout(r, 350));            // on laisse d'abord finir le mouvement
+    if (job !== hdJob || cur !== n || busy) return;
+    let img;
+    try { img = await bitmap(BASE + n.id + HDSUF + '.jpg'); } catch { return; }
+    if (job !== hdJob || cur !== n || busy || !n.tex) { img.close?.(); return; }
+    await new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 400 }) : setTimeout(r, 0)));
+    if (job !== hdJob || cur !== n || busy || !n.tex) { img.close?.(); return; }
+    const tex = mkTex(img); img.close?.();
+    if (hd) gl.deleteTexture(hd.tex);
+    hd = { n, tex }; dirty = true;
   }
   // on libère la mémoire des points éloignés
   function trim(keep) {
@@ -150,7 +180,7 @@
   function drawNode(n, alpha, M, lift = 1, cut = 0) {
     gl.useProgram(PM);
     gl.uniformMatrix4fv(U.vp, false, M); gl.uniform3fv(U.ctr, n.p); gl.uniform1i(U.tex, 0); gl.uniform1f(U.lift, lift); gl.uniform1f(U.cut, cut);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, n.tex);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hd?.n === n ? hd.tex : n.tex);
     gl.bindBuffer(gl.ARRAY_BUFFER, n.vbo); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     if (alpha < 1) {
@@ -260,7 +290,7 @@
     }
     busy = false; cv.classList.remove('moving'); dirty = true;
     onArrive?.(n);
-    trim(n); preloadAround(n);
+    trim(n); preloadAround(n); sharpen(n);
   }
   function preloadAround(n) {
     const list = [...n.nb].map((k) => nodes[k]).sort((a, b) => Math.hypot(a.x - n.x, a.y - n.y) - Math.hypot(b.x - n.x, b.y - n.y)).slice(0, SMALL ? 2 : 4);
@@ -350,7 +380,14 @@
     yaw = ty = (opts.yaw ?? lookFrom(n)) * D2R; pitch = tp = -4 * D2R; vy = vp = 0;
     tf = baseFov(); fov = opts.fov ?? (reduce ? tf : tf * 0.8);  // opts.fov : reprendre exactement le cadre d'un clip vidéo
     live = true; cv.classList.add('on'); size(); dirty = true; draw();
-    preloadAround(n);
+    preloadAround(n); sharpen(n);
+  }
+  // à appeler un peu avant d'entrer (pendant le film de la porte) : la version fine est déjà téléchargée à l'arrivée
+  function warm(roomId) {
+    const n = nodeForRoom(roomId);
+    if (!n) return;
+    load(n).catch(() => {});
+    if (HDSUF) fetch(BASE + n.id + HDSUF + '.jpg').catch(() => {});
   }
   function stop() { live = false; cv.classList.remove('on'); hover = null; }
   // Chemin le plus court d'un point à l'autre en passant par les points reliés (Dijkstra sur les distances)
@@ -404,7 +441,7 @@
     cur = path[path.length - 1]; nxt = null; mix = 0; pos = [...cur.p];
     busy = false; cv.classList.remove('moving'); dirty = true;
     onArrive?.(cur);
-    trim(cur); preloadAround(cur);
+    trim(cur); preloadAround(cur); sharpen(cur);
   }
   async function goRoom(roomId) {
     const n = nodeForRoom(roomId);
@@ -415,7 +452,7 @@
     return goNode(n, { yaw: lookFrom(n) });
   }
   window.SkyWalk = {
-    canvas: cv, open, stop, goRoom, has,
+    canvas: cv, open, stop, goRoom, has, warm, get tier() { return HDSUF || 'base'; },
     set onArrive(f) { onArrive = f; },
     get live() { return live; }, get node() { return cur; },
     // contrôle : figer le passage vers le point voisin « id » à la fraction t (0 → 1)
