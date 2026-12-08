@@ -505,8 +505,8 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
    La tour reste le fichier d'origine ; l'image IA ne sert que de paysage sur les côtés.
    Calage : tour d'origine (2400 px) réduite à 44,7 % et posée à x 810, y 9 dans l'image IA (2720 x 1536). */
 #wideNight { position: absolute; left: -75.502%; top: -0.587%; width: 253.54%; height: 100.21%; max-width: none; transition: opacity 1.4s ease;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 4%, #000 95%, transparent 100%), linear-gradient(90deg, transparent 0, #000 .8%, #000 99.2%, transparent 100%); -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(180deg, transparent 0, #000 4%, #000 95%, transparent 100%), linear-gradient(90deg, transparent 0, #000 .8%, #000 99.2%, transparent 100%); mask-composite: intersect; }
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 4%, #000 95%, transparent 100%), linear-gradient(90deg, transparent 0, rgba(0,0,0,.55) 3%, #000 7%, #000 93%, rgba(0,0,0,.55) 97%, transparent 100%); -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(180deg, transparent 0, #000 4%, #000 95%, transparent 100%), linear-gradient(90deg, transparent 0, rgba(0,0,0,.55) 3%, #000 7%, #000 93%, rgba(0,0,0,.55) 97%, transparent 100%); mask-composite: intersect; }
 [data-side="b"] #wideNight { left: -78.04%; transform: scaleX(-1); }
 [data-mode="day"] #wideNight { opacity: 0; }
 /* la tour d'origine se fond dans le paysage seulement dans les marges de paysage, jamais sur l'immeuble */
@@ -514,7 +514,9 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
   -webkit-mask-image: var(--mx), linear-gradient(180deg, transparent 0, #000 2%, #000 96%, transparent 100%); mask-image: var(--mx), linear-gradient(180deg, transparent 0, #000 2%, #000 96%, transparent 100%); }
 [data-side="b"] #towerSpin { --mx: linear-gradient(90deg, transparent 3.1%, rgba(0,0,0,.5) 10.3%, #000 17.5%, #000 78.6%, rgba(0,0,0,.5) 87.5%, transparent 96.3%); }
 /* au-delà de l'image (haut et bas de l'écran) : la couleur même du ciel et du sol */
-.sky-bg { background: linear-gradient(180deg, #0e1222 0, #0e1222 50%, #1d1f1b 50%, #1d1f1b 100%); }
+/* sur les écrans plus larges que le paysage : le même paysage, flouté et assombri vers les bords, au lieu de deux bandes unies */
+.sky-bg { background: linear-gradient(90deg, rgba(12,13,20,.42) 0, rgba(12,13,20,.1) 22%, rgba(12,13,20,0) 36%, rgba(12,13,20,0) 64%, rgba(12,13,20,.1) 78%, rgba(12,13,20,.42) 100%),
+  url(assets/wide_dusk_blur.jpg) center 57% / cover no-repeat, linear-gradient(180deg, #0e1222 0, #0e1222 50%, #1d1f1b 50%, #1d1f1b 100%); }
 
 /* ---------- devant la porte : la carte de l'appartement ---------- */
 .door-info { position: absolute; right: 40px; top: 50%; z-index: 3; width: 340px; padding: 28px; border-radius: 26px; background: rgba(22,16,13,.72); transform: translate(24px, -50%); opacity: 0; pointer-events: none; transition: opacity .6s var(--ease-out), transform .6s var(--ease-out); }

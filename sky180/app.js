@@ -1721,6 +1721,8 @@
         hiRes = true;
         $('#towerDay').src = $('#towerNight').src = SIDES[state.side].night;
       });
+      // paysage autour de la tour en 4K (5440 px), même cadrage que l'image de base
+      loadImg('assets/wide_dusk_4k.jpg').then(() => { $('#wideNight').src = 'assets/wide_dusk_4k.jpg'; });
     }
   }, 1500));
   if (coarse) $('#hintText').textContent = 'Touchez un étage ou un balcon';
