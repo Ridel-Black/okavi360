@@ -1749,10 +1749,9 @@
   lensify($('.mode'), '[aria-pressed="true"]');
   lensify($('#filter'), '[aria-pressed="true"]');
 
-  // Tourner la maquette de l'étage : glisser (souris ou doigt), boutons ◀ ▶, flèches du clavier.
+  // Tourner la maquette de l'étage : glisser (souris ou doigt), flèches du clavier.
   let spinDragged = false;
   if (SPIN) {
-    $('#spinBar').hidden = false;
     let drag = null;
     FL.layer.addEventListener('pointerdown', (e) => {
       if (state.view !== 'floor' || state.busy || e.button > 0) return;
@@ -1767,8 +1766,6 @@
     });
     const endDrag = () => { if (!drag) return; drag = null; FL.layer.classList.remove('spinning'); setTimeout(() => { spinDragged = false; }, 0); };
     addEventListener('pointerup', endDrag); addEventListener('pointercancel', endDrag);
-    $('#spinL').addEventListener('click', () => state.view === 'floor' && !state.busy && spinBy(3));
-    $('#spinR').addEventListener('click', () => state.view === 'floor' && !state.busy && spinBy(-3));
     addEventListener('keydown', (e) => {
       if (state.view !== 'floor' || state.busy) return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); spinBy(1); } else if (e.key === 'ArrowRight') { e.preventDefault(); spinBy(-1); }
