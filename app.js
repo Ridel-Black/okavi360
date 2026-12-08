@@ -1347,7 +1347,8 @@
   const filmWake = () => { film.classList.remove('idle'); clearTimeout(filmIdle); filmIdle = setTimeout(() => film.classList.add('idle'), 2200); };
   function openFilm() {
     const c = CLIPS.film; if (!c) return;
-    if (filmVid.dataset.src !== c.src) { filmVid.src = c.src; filmVid.dataset.src = c.src; if (c.poster) filmVid.poster = c.poster; }
+    const fsrc = c.small && (Math.min(screen.width, screen.height) < 700 || navigator.connection?.saveData) ? c.small : c.src;
+    if (filmVid.dataset.src !== fsrc) { filmVid.src = fsrc; filmVid.dataset.src = fsrc; if (c.poster) filmVid.poster = c.poster; }
     filmVid.currentTime = 0; filmVid.muted = false;
     film.classList.add('on'); film.setAttribute('aria-hidden', 'false'); filmWake();
     filmVid.play().catch(() => { filmVid.muted = true; filmVid.play().catch(() => {}); });
