@@ -1720,9 +1720,18 @@
       loadImg(a.night).then(() => {
         hiRes = true;
         $('#towerDay').src = $('#towerNight').src = SIDES[state.side].night;
+        // puis la même tour en 8K (5376 x 7680), même image, même cadrage : bascule invisible
+        const T8 = 'assets/tower_dusk_8k.jpg';
+        return loadImg(T8).then((i) => {
+          if (!i.naturalWidth) return;
+          SIDES.a.night = T8;
+          if (state.side === 'a') $('#towerDay').src = $('#towerNight').src = T8;
+        });
+      }).then(() => {
+        // paysage autour de la tour en 8K (7680 px), même cadrage que l'image de base
+        const W8 = 'assets/wide_dusk_8k.jpg';
+        return loadImg(W8).then((i) => { if (i.naturalWidth) $('#wideNight').src = W8; });
       });
-      // paysage autour de la tour en 4K (5440 px), même cadrage que l'image de base
-      loadImg('assets/wide_dusk_4k.jpg').then(() => { $('#wideNight').src = 'assets/wide_dusk_4k.jpg'; });
     }
   }, 1500));
   if (coarse) $('#hintText').textContent = 'Touchez un étage ou un balcon';
