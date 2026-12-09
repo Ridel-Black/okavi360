@@ -150,7 +150,7 @@
 
   // ---------- caméra
   let pos = [0, 0, 1.5], yaw = 0, pitch = -4 * D2R, fov = 75, ty = 0, tp = pitch, tf = 75, vy = 0, vp = 0;
-  let cur = null, nxt = null, mix = 0, busy = false, live = false, dirty = true, onArrive = null;
+  let cur = null, nxt = null, mix = 0, busy = false, live = false, dirty = true, onArrive = null, walking = false, yw = 0, settleUntil = 0;
   const baseFov = () => (innerHeight > innerWidth ? 95 : 75);
   function basis() {
     const cp = Math.cos(pitch), f = [Math.sin(yaw) * cp, Math.cos(yaw) * cp, Math.sin(pitch)];
@@ -158,9 +158,8 @@
     const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
     return { f, r, u };
   }
-  function viewProj() {
-    const { f, r, u } = basis(), a = cv.width / cv.height, t = 1 / Math.tan((fov * D2R) / 2), n = 0.03, F = 80;
-    const e = pos;
+  function viewProj(e = pos, fv = fov) {
+    const { f, r, u } = basis(), a = cv.width / cv.height, t = 1 / Math.tan((fv * D2R) / 2), n = 0.03, F = 80;
     const V = [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0,
       -(r[0] * e[0] + r[1] * e[1] + r[2] * e[2]), -(u[0] * e[0] + u[1] * e[1] + u[2] * e[2]), f[0] * e[0] + f[1] * e[1] + f[2] * e[2], 1];
     const P = [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (F + n) / (n - F), -1, 0, 0, (2 * F * n) / (n - F), 0];
@@ -198,22 +197,60 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(aQ); gl.vertexAttribPointer(aQ, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
+  // ---------- passage d'une vue à l'autre SANS déformation
+  // Une photo 360 posée sur sa profondeur ne se déforme pas tant qu'on la regarde depuis près de son point de prise
+  // de vue ; plus on s'en éloigne, plus les meubles s'étirent. Pendant un passage, chaque photo n'est donc regardée
+  // qu'à SEG_A (40 %) au plus de la distance depuis son propre centre ; le reste de l'avancée est un travelling
+  // optique (zoom), qui ne déforme rien. Le zoom de chaque vue est réglé pour que le fond de la pièce, devant,
+  // garde exactement la même taille dans les deux photos pendant le fondu.
+  const SEG_A = 0.35;
+  let SEG_ON = true;
+  let seg = null; // { a, b, lt, L, dv:[x,y,z], DC }
+  function setSeg(a, b, lt) {
+    if (!seg || seg.a !== a || seg.b !== b) {
+      const dv = [b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]];
+      seg = { a, b, dv, L: Math.hypot(dv[0], dv[1]) || 1e-3 };
+    }
+    seg.lt = lt;
+  }
+  function segCams() {
+    const { a, b, lt, L, dv } = seg;
+    // le zoom agrandit autour du centre de l'écran : on le cale sur ce qu'on regarde (profondeur au centre de la vue)
+    const fx = Math.sin(yaw), fy = Math.cos(yaw);
+    const Lf = Math.max(0, (dv[0] * fx + dv[1] * fy));            // part de l'avancée dans l'axe du regard
+    let D = Lf + 2;
+    if (a.dm) {
+      const ds = [];
+      for (let k = -3; k <= 3; k++) { const an = yaw + k * 4 * D2R; ds.push(depthAt(a, Math.sin(an) * Math.cos(pitch), Math.cos(an) * Math.cos(pitch), Math.sin(pitch))); }
+      ds.sort((x, y) => x - y); D = ds[3];
+    }
+    D = Math.min(25, Math.max(D, Lf + 0.9));
+    const pc = a.p.map((v, k) => v + dv[k] * lt * SEG_A);
+    const pn = b.p.map((v, k) => v - dv[k] * (1 - lt) * SEG_A);
+    const R = Math.max(0.5, D - lt * Lf);                          // distance réelle du sujet depuis la position « vraie »
+    const mc = Math.min(1.4, Math.max(1, (D - lt * Lf * SEG_A) / R));             // vue de départ : on zoome (on est censé être plus près)
+    const mn = Math.min(1, Math.max(0.35, (D - Lf + (1 - lt) * Lf * SEG_A) / R)); // vue d'arrivée : on dézoome
+    const tf2 = Math.tan((fov * D2R) / 2);
+    const fc = (2 * Math.atan(tf2 / mc)) / D2R, fn = Math.min(150, (2 * Math.atan(tf2 / mn)) / D2R);
+    return { Mc: viewProj(pc, fc), Mn: viewProj(pn, fn) };
+  }
   let hover = null; // { hit:[x,y,z], target:node }
   const FLOORZ = 0.025;
   function draw() {
     if (!cur?.tex) return;
     const M = viewProj();
+    const C = seg && nxt && SEG_ON ? segCams() : { Mc: M, Mn: M };
     gl.viewport(0, 0, cv.width, cv.height);
     gl.clearColor(0.05, 0.04, 0.035, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     if (nxt?.tex && DER) {
       // 1) fond complet : la vue d'arrivée, c'est elle qui voit ce que les meubles cachaient au départ
-      drawNode(nxt, 1, M);
+      drawNode(nxt, 1, C.Mn);
       // 2) la vue de départ sans ses parties étirées (raccords meuble/fond), 3) l'arrivée qui se fond par-dessus
-      gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(cur, 1, M, 1, 1);
-      if (mix > 0) { gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, M, 1, 1); }
+      gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(cur, 1, C.Mc, 1, 1);
+      if (mix > 0) { gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, C.Mn, 1, 1); }
     } else if (nxt?.tex && mix > 0) {
-      drawNode(cur, 1, M); gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, M);
+      drawNode(cur, 1, C.Mc); gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, C.Mn);
     } else {
       drawNode(cur, 1, M);
     }
@@ -258,8 +295,26 @@
   }
 
   // ---------- déplacement
-  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const smooth = (a, b, t) => { const x = Math.max(0, Math.min(1, (t - a) / (b - a))); return x * x * (3 - 2 * x); };
+  // Mouvement façon film FPV : départ en douceur, vitesse de croisière régulière (m/s), atterrissage doux.
+  // La vitesse monte et descend en courbe douce (smoothstep) : pas de pic de vitesse au milieu, rien ne « part vite ».
+  // Renvoie { T (ms), at(ms) → distance parcourue (m) }.
+  function fpvMove(L, single = false) {
+    let V = Math.max(1.0, Math.min(1.9, 0.85 + L * 0.13)) * (single ? 0.92 : 1);   // m/s : calme sur un pas, plus d'élan dans les longs passages (film FPV : 0,5 à 2,8 m/s)
+    let ta = 0.75, td = 0.95;                                                      // s : mise en route, ralenti d'arrivée
+    if (L < V * (ta + td) / 2) { const k = Math.sqrt(L / (V * (ta + td) / 2)); V *= k; ta *= Math.max(k, 0.8); td *= Math.max(k, 0.8); }
+    const ramp = (V * (ta + td)) / 2, Tc = Math.max(0, (L - ramp) / V), T = ta + Tc + td;
+    const S = (x) => x * x * x - (x * x * x * x) / 2;                                // ∫ smoothstep : 0 → 1/2
+    const at = (ms) => {
+      const t = Math.min(T, Math.max(0, ms / 1000));
+      if (t < ta) return V * ta * S(t / ta);
+      if (t < ta + Tc) return (V * ta) / 2 + V * (t - ta);
+      return Math.min(L, L - V * td * S((T - t) / td));
+    };
+    return { T: T * 1000, at };
+  }
+  // pendant la marche, l'angle se resserre doucement (objectif du film FPV) : les meubles des bords ne s'étirent plus
+  const walkFov = () => baseFov();   // angle inchangé : on ne grossit jamais la photo pendant la marche
   async function goNode(n, opts = {}) {
     if (!n || n === cur || busy) return;
     busy = true; hover = null; cv.classList.add('moving');
@@ -274,20 +329,21 @@
       cv.style.opacity = 1; await new Promise((r) => setTimeout(r, 300)); cv.style.transition = '';
     } else {
       nxt = n;
-      const T = Math.max(750, Math.min(1500, 520 + dist * 330)), t0 = performance.now();
+      const mv = fpvMove(Math.max(dist, 0.05), true), t0 = performance.now();
+      tf = walkFov();
       await new Promise((res) => {
         const step = (now) => {
-          const t = Math.min(1, (now - t0) / T), e = ease(t);
+          const ms = now - t0, t = Math.min(1, ms / mv.T), e = dist > 0.05 ? mv.at(ms) / dist : t;
           pos = from.map((v, k) => v + (to[k] - v) * e);
-          // petit balancement de la marche, très léger
-          pos[2] = from[2] + (to[2] - from[2]) * e + Math.sin(e * Math.PI) * 0.025;
-          mix = smooth(0.28, 0.74, t);
+          setSeg(cur, n, e);
+          mix = SEG_ON ? smooth(0.4, 0.6, e) : smooth(0.3, 0.7, e);
+          if (ms > mv.T - 900) tf = baseFov();   // l'angle se rouvre pendant l'atterrissage
           dirty = true;
           if (t < 1) requestAnimationFrame(step); else res();
         };
         requestAnimationFrame(step);
       });
-      cur = n; nxt = null; mix = 0; pos = [...to];
+      cur = n; nxt = null; mix = 0; seg = null; pos = [...to]; tf = baseFov();
     }
     busy = false; cv.classList.remove('moving'); dirty = true;
     onArrive?.(n);
@@ -350,12 +406,29 @@
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; dirty = true; }
   }
   addEventListener('resize', () => { if (live) { size(); tf = baseFov(); } });
-  function tick() {
+  let lastT = performance.now();
+  function tick(now = performance.now()) {
+    // tout est réglé pour 60 images/s : sur un écran 120 Hz (Mac récents), mêmes vitesses, pas deux fois plus vite
+    const f60 = Math.min(4, Math.max(0.25, (now - lastT) / (1000 / 60))); lastT = now;
+    const damp = (k) => 1 - Math.pow(1 - k, f60);
     if (live) {
-      if (!drag && !pinch) { ty += vy; tp += vp; vy *= 0.92; vp *= 0.88; }
+      if (!drag && !pinch) { ty += vy * f60; tp += vp * f60; vy *= Math.pow(0.92, f60); vp *= Math.pow(0.88, f60); }
       const lim = (88 - fov / 2) * D2R; tp = Math.max(-lim, Math.min(lim, tp));
-      const k = drag || pinch ? 0.5 : 0.12;
-      const dyw = (ty - yaw) * k, dp = (tp - pitch) * k, df = (tf - fov) * 0.1;
+      const k = damp(drag || pinch ? 0.5 : 0.12);
+      let dyw;
+      if (drag || pinch) settleUntil = 0;   // on reprend la main : le pivot automatique s'arrête
+      if (walking || (now < settleUntil && Math.abs(ty - yaw) > 0.002)) {
+        // pendant la marche : regard façon nacelle de drone FPV (ressort amorti, vitesse de rotation bornée) :
+        // la tête accélère et ralentit en douceur, jamais de pivot brusque, même pour se retourner
+        const dt = f60 / 60, st = 0.42, om = 2 / st, x = om * dt, ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+        const maxW = 120 * D2R, ch = Math.max(-maxW * st, Math.min(maxW * st, yaw - ty));
+        const tmp = (yw + om * ch) * dt;
+        yw = (yw - om * tmp) * ex;
+        let ny = yaw - ch + (ch + tmp) * ex;                       // SmoothDamp (amorti critique)
+        if ((ty - yaw > 0) === (ny > ty)) { ny = ty; yw = 0; }      // pas de dépassement
+        dyw = ny - yaw;
+      } else { yw = 0; dyw = (ty - yaw) * k; }
+      const dp = (tp - pitch) * k, df = (tf - fov) * damp(walking ? 0.05 : 0.1);
       if (Math.abs(dyw) + Math.abs(dp) + Math.abs(df) > 1e-5) { yaw += dyw; pitch += dp; fov += df; dirty = true; }
       if (dirty) { size(); draw(); dirty = false; }
     }
@@ -373,12 +446,16 @@
   }
   // regard par défaut en arrivant dans une pièce : vers le centre de l'appartement
   const lookFrom = (n) => Math.atan2(5.4 - n.x, 3.2 - n.y) / D2R;
+  // Meilleur plan de chaque pièce (choisi à l'œil sur 12 vues autour de chaque point d'arrivée) :
+  // jamais face à un mur ni derrière un fauteuil. Degrés, même repère que la visite.
+  const BEST = { n05: 272, n00: 178, n01: 348, n08: 105, n15: 298, n14: 122, n07: 92 };
+  const bestYaw = (n) => BEST[n.id] ?? lookFrom(n);
   const has = (id) => !!(ROOM_SPOT[id] || nodes.some((n) => n.room === id));
   async function open(roomId, opts = {}) {
     const n = opts.node ? nodes.find((m) => m.id === opts.node) : nodeForRoom(roomId);
     await load(n);
     cur = n; nxt = null; mix = 0; pos = [...n.p];
-    yaw = ty = (opts.yaw ?? lookFrom(n)) * D2R; pitch = tp = -4 * D2R; vy = vp = 0;
+    yaw = ty = (opts.yaw ?? bestYaw(n)) * D2R; pitch = tp = -4 * D2R; vy = vp = 0;
     tf = baseFov(); fov = opts.fov ?? (reduce ? tf : tf * 0.8);  // opts.fov : reprendre exactement le cadre d'un clip vidéo
     live = true; cv.classList.add('on'); size(); dirty = true; draw();
     preloadAround(n); sharpen(n);
@@ -410,36 +487,51 @@
   const near = (target) => yaw + ((((target - yaw) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
   // Marche continue le long d'un chemin : on avance sans s'arrêter aux points intermédiaires, la tête suit la direction,
   // chaque vue se fond dans la suivante au moment où l'on passe dessus.
-  async function walkPath(path) {
+  async function walkPath(path, endYaw = null) {
     if (busy || path.length < 2) return;
     busy = true; hover = null; cv.classList.add('moving');
     try { await Promise.all(path.map((n) => load(n))); } catch { busy = false; cv.classList.remove('moving'); return; }
-    const seg = [], acc = [0];
-    for (let i = 1; i < path.length; i++) { seg.push(Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y)); acc.push(acc[i - 1] + seg[i - 1]); }
+    const segL = [], acc = [0];
+    for (let i = 1; i < path.length; i++) { segL.push(Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y)); acc.push(acc[i - 1] + segL[i - 1]); }
     const Ltot = acc[acc.length - 1];
-    const T = Math.max(900, Math.min(4200, 450 + Ltot * 520)), t0 = performance.now();
-    // la tête se tourne d'abord vers le premier passage
+    // la tête se tourne d'abord vers le premier passage ; si c'est derrière, on pivote avant d'avancer (comme un drone)
     ty = near(angTo(pos, path[1]));
+    tf = walkFov(); walking = true;
+    const tw = performance.now();
+    while (Math.abs(ty - yaw) > 70 * D2R && performance.now() - tw < 1000) await new Promise((r) => requestAnimationFrame(r));
+    const mv = fpvMove(Ltot), t0 = performance.now();
     let i = 0;
+    // regard façon nacelle de drone : on vise un point un peu plus loin sur le chemin (pas le prochain point brusquement)
+    const pointAt = (d) => {
+      d = Math.max(0, Math.min(Ltot, d));
+      let j = 0; while (j < segL.length - 1 && d > acc[j + 1]) j++;
+      const u = segL[j] ? (d - acc[j]) / segL[j] : 1, A = path[j], B = path[j + 1];
+      return [A.x + (B.x - A.x) * u, A.y + (B.y - A.y) * u];
+    };
     await new Promise((res) => {
       const step = (now) => {
-        const t = Math.min(1, (now - t0) / T), sDist = ease(t) * Ltot;
-        while (i < seg.length - 1 && sDist > acc[i + 1]) { i++; cur = path[i]; }
-        const a = path[i], b = path[i + 1], lt = seg[i] ? (sDist - acc[i]) / seg[i] : 1;
+        const ms = now - t0, t = Math.min(1, ms / mv.T), sDist = mv.at(ms);
+        while (i < segL.length - 1 && sDist > acc[i + 1]) { i++; cur = path[i]; }
+        const a = path[i], b = path[i + 1], lt = segL[i] ? (sDist - acc[i]) / segL[i] : 1;
         nxt = b;
         pos = a.p.map((v, k) => v + (b.p[k] - v) * lt);
-        pos[2] += Math.sin(t * Math.PI) * 0.02;
-        mix = smooth(0.3, 0.72, lt);
-        // regarder où l'on va : vers le point suivant, puis un peu plus loin
-        const look = path[Math.min(path.length - 1, i + 2)] || b;
-        const toB = angTo(pos, lt > 0.6 && look !== b ? look : b);
-        if (Math.hypot(b.x - pos[0], b.y - pos[1]) > 0.25) ty = near(toB);
+        setSeg(a, b, lt);
+        mix = SEG_ON ? smooth(0.4, 0.6, lt) : smooth(0.3, 0.7, lt);
+        // regarder où l'on va : un point 1,6 m plus loin sur le chemin (comme le film FPV)
+        const la = pointAt(sDist + 1.6);
+        if (endYaw != null && Ltot - sDist < 1.3) ty = near(endYaw * D2R);   // en arrivant : on pivote vers le meilleur plan de la pièce
+        else if (Math.hypot(la[0] - pos[0], la[1] - pos[1]) > 0.3) ty = near(Math.atan2(la[0] - pos[0], la[1] - pos[1]));
+        if (ms > mv.T - 900) tf = baseFov();   // l'angle se rouvre pendant l'atterrissage
         dirty = true;
         if (t < 1) requestAnimationFrame(step); else res();
       };
       requestAnimationFrame(step);
     });
-    cur = path[path.length - 1]; nxt = null; mix = 0; pos = [...cur.p];
+    cur = path[path.length - 1]; nxt = null; mix = 0; seg = null; pos = [...cur.p]; tf = baseFov();
+    // le pivot vers le meilleur plan se termine en douceur (même ressort), sauf si l'on reprend la main
+    if (endYaw != null) ty = near(endYaw * D2R);
+    settleUntil = performance.now() + 2600;
+    walking = false;
     busy = false; cv.classList.remove('moving'); dirty = true;
     onArrive?.(cur);
     trim(cur); preloadAround(cur); sharpen(cur);
@@ -447,18 +539,19 @@
   async function goRoom(roomId) {
     const n = nodeForRoom(roomId);
     if (!cur) return open(roomId);
-    if (n === cur) return;
+    if (n === cur) { if (!busy) { ty = near(bestYaw(n) * D2R); settleUntil = performance.now() + 2600; } return; }
     const path = route(cur, n);
-    if (path && path.length >= 2 && !reduce) return walkPath(path);
-    return goNode(n, { yaw: lookFrom(n) });
+    if (path && path.length >= 2 && !reduce) return walkPath(path, bestYaw(n));
+    return goNode(n, { yaw: bestYaw(n) });
   }
   window.SkyWalk = {
     canvas: cv, open, stop, goRoom, has, warm, get tier() { return HDSUF || 'base'; },
     set onArrive(f) { onArrive = f; },
     get live() { return live; }, get node() { return cur; },
     // contrôle : figer le passage vers le point voisin « id » à la fraction t (0 → 1)
-    async _peek(id, t) { const n = nodes.find((m) => m.id === id); await load(n); const a = cur; busy = true; nxt = n; pos = a.p.map((v, k) => v + (n.p[k] - v) * t); mix = smooth(0.3, 0.72, t); dirty = true; },
-    _release() { busy = false; nxt = null; mix = 0; pos = [...cur.p]; dirty = true; },
+    async _peek(id, t) { const n = nodes.find((m) => m.id === id); await load(n); const a = cur; busy = true; nxt = n; pos = a.p.map((v, k) => v + (n.p[k] - v) * t); setSeg(a, n, t); mix = SEG_ON ? smooth(0.4, 0.6, t) : smooth(0.3, 0.7, t); dirty = true; },
+    set _segOn(v) { SEG_ON = !!v; dirty = true; },
+    _release() { busy = false; nxt = null; mix = 0; seg = null; pos = [...cur.p]; dirty = true; },
     _ders: DER,
     get view() { return { yaw: +(yaw / D2R).toFixed(1), pitch: +(pitch / D2R).toFixed(1), fov: +fov.toFixed(1), node: cur?.id }; },
   };
