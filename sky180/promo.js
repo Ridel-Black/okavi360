@@ -1,0 +1,255 @@
+// Galerie « Photos du promoteur » : toutes les images (rendus, tour, flyer, brochure), classées par pièce.
+// Légère sur téléphone : vignettes chargées au fil du défilement, grande image en version téléphone,
+// pleine définition seulement quand on zoome (ou sur grand écran). Les voisines sont préparées à l'avance.
+(() => {
+  const DATA = window.SKY_PROMO;
+  if (!DATA) return;
+  const BASE = DATA.base;
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const small = coarse || Math.min(screen.width, screen.height) < 820;
+  const flat = [];
+  DATA.groups.forEach((g) => g.items.forEach((it, i) => flat.push({ k: it[0], w: it[1], h: it[2], g, i })));
+  const src = (k, full) => BASE + (full || !small ? '' : 'm/') + k + '.jpg';
+  const thumb = (k) => BASE + 't/' + k + '.jpg';
+
+  let root = null, grid, tabs, view, stage, img, cap, spin, closeBtn, lastFocus = null;
+  let cur = -1, opened = false, viewing = false;
+
+  function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+
+  function build() {
+    root = el('div', 'promo'); root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-label', 'Photos du promoteur'); root.setAttribute('aria-hidden', 'true');
+    const top = el('header', 'promo-top',
+      '<div><small>SKY 180 · Modern Construction</small><h2>Photos du promoteur</h2></div>');
+    closeBtn = el('button', 'promo-x glass', '<span aria-hidden="true">×</span>');
+    closeBtn.type = 'button'; closeBtn.setAttribute('aria-label', 'Fermer la galerie');
+    closeBtn.addEventListener('click', close);
+    top.appendChild(closeBtn);
+    tabs = el('nav', 'promo-tabs'); tabs.setAttribute('aria-label', 'Pièces');
+    grid = el('div', 'promo-grid');
+    DATA.groups.forEach((g) => {
+      const t = el('button', 'glass', g.title + ' <b>' + g.items.length + '</b>'); t.type = 'button'; t.dataset.g = g.id;
+      t.addEventListener('click', () => goGroup(g.id, true));
+      tabs.appendChild(t);
+      const sec = el('section', 'promo-sec' + (g.id === 'brochure' ? ' is-doc' : '')); sec.id = 'promo-' + g.id;
+      const h = el('h3', null, g.title + ' <span>' + g.items.length + ' image' + (g.items.length > 1 ? 's' : '') + '</span>');
+      sec.appendChild(h);
+      if (g.id === 'brochure' && DATA.pdf) {
+        const a = el('a', 'promo-pdf glass', 'Télécharger la brochure <small>PDF · 9 Mo</small>');
+        a.href = DATA.pdf; a.setAttribute('download', 'SKY 180 - brochure.pdf'); sec.appendChild(a);
+      }
+      const ul = el('div', 'promo-tiles');
+      g.items.forEach((it) => {
+        const n = flat.findIndex((f) => f.k === it[0]);
+        const b = el('button', 'promo-tile'); b.type = 'button';
+        b.setAttribute('aria-label', g.title + ', image ' + (flat[n].i + 1) + ' sur ' + g.items.length);
+        const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.width = it[1]; im.height = it[2]; im.src = thumb(it[0]);
+        b.appendChild(im); b.addEventListener('click', () => show(n));
+        ul.appendChild(b);
+      });
+      sec.appendChild(ul); grid.appendChild(sec);
+    });
+    root.append(top, tabs, grid);
+    grid.addEventListener('scroll', () => { if (!spyT) spyT = requestAnimationFrame(() => { spyT = 0; spy(); }); }, { passive: true });
+
+    // visionneuse
+    view = el('div', 'promo-view'); view.setAttribute('aria-hidden', 'true');
+    stage = el('div', 'promo-stage');
+    img = el('img'); img.alt = ''; img.decoding = 'async'; img.draggable = false;
+    spin = el('i', 'promo-spin');
+    stage.append(img, spin);
+    const prev = el('button', 'promo-nav prev glass', '<span aria-hidden="true">‹</span>'); prev.type = 'button'; prev.setAttribute('aria-label', 'Image précédente');
+    const next = el('button', 'promo-nav next glass', '<span aria-hidden="true">›</span>'); next.type = 'button'; next.setAttribute('aria-label', 'Image suivante');
+    const back = el('button', 'promo-x glass', '<span aria-hidden="true">×</span>'); back.type = 'button'; back.setAttribute('aria-label', 'Revenir aux vignettes');
+    prev.addEventListener('click', () => step(-1)); next.addEventListener('click', () => step(1)); back.addEventListener('click', closeView);
+    cap = el('div', 'promo-cap');
+    const hint = el('div', 'promo-hint', coarse ? 'Glissez pour changer d’image · touchez deux fois ou pincez pour zoomer' : 'Flèches pour changer d’image · double-clic pour zoomer');
+    view.append(stage, prev, next, back, cap, hint);
+    root.appendChild(view);
+    gestures();
+    document.body.appendChild(root);
+  }
+
+  // ---------- zoom et glisser ----------
+  let s = 1, tx = 0, ty = 0;
+  const apply = (anim) => {
+    img.style.transition = anim ? 'transform 260ms cubic-bezier(.25,.8,.3,1)' : 'none';
+    img.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${s})`;
+    root.classList.toggle('zoomed', s > 1.01);
+  };
+  const clampPan = () => {
+    const r = stage.getBoundingClientRect(), iw = img.offsetWidth, ih = img.offsetHeight;
+    const mx = Math.max(0, (iw * s - r.width) / 2), my = Math.max(0, (ih * s - r.height) / 2);
+    tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty));
+  };
+  function zoomAt(cx, cy, ns, anim) {
+    const r = stage.getBoundingClientRect();
+    const px = cx - (r.left + r.width / 2), py = cy - (r.top + r.height / 2);
+    ns = Math.max(1, Math.min(4, ns));
+    tx = px - (px - tx) * (ns / s); ty = py - (py - ty) * (ns / s); s = ns;
+    if (s <= 1.01) { s = 1; tx = ty = 0; } else { clampPan(); full(); }
+    apply(anim);
+  }
+  const resetZoom = () => { s = 1; tx = ty = 0; apply(false); };
+  // en zoomant, on passe à la pleine définition de la même image
+  function full() {
+    const f = flat[cur]; if (!f || img.dataset.full === f.k) return;
+    img.dataset.full = f.k;
+    if (!small) return;
+    const hi = new Image(); hi.decoding = 'async'; hi.src = src(f.k, true);
+    (hi.decode ? hi.decode() : new Promise((r) => { hi.onload = r; })).then(() => { if (flat[cur] === f) img.src = hi.src; }, () => {});
+  }
+
+  function gestures() {
+    const pts = new Map(); let pinch = null, drag = null, lastTap = 0;
+    stage.addEventListener('pointerdown', (e) => {
+      stage.setPointerCapture?.(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; drag = null;
+      } else if (pts.size === 1) {
+        drag = { x: e.clientX, y: e.clientY, tx, ty, t: performance.now(), moved: false };
+      }
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size >= 2) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        zoomAt(pinch.cx, pinch.cy, pinch.s * (d / pinch.d), false);
+        return;
+      }
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 6) drag.moved = true;
+      if (s > 1.01) { tx = drag.tx + dx; ty = drag.ty + dy; clampPan(); apply(false); }
+      else { img.style.transition = 'none'; img.style.transform = `translate3d(${dx}px, 0, 0)`; img.style.opacity = String(1 - Math.min(0.5, Math.abs(dx) / 600)); }
+    });
+    const up = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pinch) { if (pts.size < 2) { pinch = null; if (s <= 1.05) { s = 1; tx = ty = 0; apply(true); } } return; }
+      const d = drag; drag = null;
+      if (!d) return;
+      const dx = e.clientX - d.x, dt = performance.now() - d.t;
+      if (s <= 1.01 && d.moved) {
+        if (Math.abs(dx) > 60 || (Math.abs(dx) > 25 && dt < 250)) { step(dx < 0 ? 1 : -1, dx); return; }
+        img.style.transition = 'transform 220ms ease, opacity 220ms ease'; img.style.transform = ''; img.style.opacity = '';
+        return;
+      }
+      if (!d.moved) {
+        const now = performance.now();
+        if (now - lastTap < 320) { lastTap = 0; zoomAt(e.clientX, e.clientY, s > 1.01 ? 1 : 2.5, true); }
+        else lastTap = now;
+      }
+    };
+    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+    stage.addEventListener('wheel', (e) => { if (!viewing) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, s * (1 - e.deltaY * 0.002), false); }, { passive: false });
+  }
+
+  // ---------- affichage ----------
+  const warm = new Map();
+  function pre(n) {
+    const f = flat[(n + flat.length) % flat.length]; if (!f || warm.has(f.k)) return;
+    const im = new Image(); im.decoding = 'async'; im.src = src(f.k); warm.set(f.k, im);
+    if (warm.size > 8) warm.delete(warm.keys().next().value);
+  }
+  let token = 0;
+  async function load(n, dir) {
+    const f = flat[n], my = ++token;
+    cap.innerHTML = `<b>${f.g.title}</b> ${f.i + 1} / ${f.g.items.length}`;
+    resetZoom(); delete img.dataset.full;
+    img.style.aspectRatio = f.w + ' / ' + f.h;
+    const next = new Image(); next.decoding = 'async'; next.src = src(f.k);
+    const slow = setTimeout(() => { if (my === token) spin.classList.add('on'); }, 220);
+    // l'image actuelle s'efface dans le sens du geste pendant que la suivante se prépare
+    if (dir) { img.style.transition = 'transform 160ms ease-in, opacity 160ms ease-in'; img.style.transform = `translate3d(${dir < 0 ? 60 : -60}px,0,0)`; img.style.opacity = '0'; }
+    try { await (next.decode ? next.decode() : new Promise((r, j) => { next.onload = r; next.onerror = j; })); } catch (e) {}
+    clearTimeout(slow);
+    if (my !== token) return;
+    spin.classList.remove('on');
+    img.style.transition = 'none'; img.src = next.src;
+    img.style.transform = dir ? `translate3d(${dir < 0 ? -60 : 60}px,0,0)` : 'scale(0.98)'; img.style.opacity = '0';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (my !== token) return;
+      img.style.transition = 'transform 260ms cubic-bezier(.2,.8,.3,1), opacity 220ms ease'; img.style.transform = ''; img.style.opacity = '1';
+    }));
+    pre(n + 1); pre(n - 1); pre(n + 2);
+  }
+  function show(n) {
+    if (!viewing) { try { history.pushState({ skyPromo: 2 }, ''); } catch (e) {} }
+    cur = n; viewing = true;
+    view.classList.add('on'); view.setAttribute('aria-hidden', 'false'); root.classList.add('viewing');
+    load(n, 0);
+  }
+  function step(d, dx) {
+    if (!viewing) return;
+    cur = (cur + d + flat.length) % flat.length;
+    load(cur, dx != null ? -Math.sign(dx) || d : d);
+  }
+  // fermer l'image = revenir en arrière (le bouton retour du téléphone revient aux vignettes, pas hors de la galerie)
+  function closeView() { if (history.state && history.state.skyPromo === 2) history.back(); else hideView(); }
+  function hideView() {
+    viewing = false; token++;
+    view.classList.remove('on'); view.setAttribute('aria-hidden', 'true'); root.classList.remove('viewing', 'zoomed');
+    spin.classList.remove('on');
+    const tile = grid.querySelectorAll('.promo-tile')[cur]; if (tile) { tile.scrollIntoView({ block: 'nearest' }); tile.focus({ preventScroll: true }); }
+  }
+
+  let spyT = 0;
+  function spy() {
+    const y = grid.scrollTop + grid.clientHeight * 0.25; let id = DATA.groups[0].id;
+    for (const g of DATA.groups) { const sec = root.querySelector('#promo-' + g.id); if (sec && sec.offsetTop - grid.offsetTop <= y) id = g.id; }
+    tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-current', b.dataset.g === id ? 'true' : 'false'));
+    const t = tabs.querySelector(`[data-g="${id}"]`); if (t && (t.offsetLeft < tabs.scrollLeft || t.offsetLeft + t.offsetWidth > tabs.scrollLeft + tabs.clientWidth)) tabs.scrollTo({ left: t.offsetLeft - 16, behavior: 'smooth' });
+  }
+  function goGroup(id, smooth) {
+    const sec = root.querySelector('#promo-' + id); if (!sec) return;
+    grid.scrollTo({ top: sec.offsetTop - grid.offsetTop - 4, behavior: smooth ? 'smooth' : 'auto' });
+    tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-current', b.dataset.g === id ? 'true' : 'false'));
+    const t = tabs.querySelector(`[data-g="${id}"]`); if (t) t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  function open(groupId) {
+    if (!root) build();
+    if (opened) return;
+    opened = true; lastFocus = document.activeElement;
+    root.classList.add('on'); root.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => goGroup(groupId || DATA.groups[0].id, false));
+    try { history.pushState({ skyPromo: 1 }, ''); } catch (e) {}
+    closeBtn.focus({ preventScroll: true });
+    document.dispatchEvent(new CustomEvent('skypromo', { detail: { open: true } }));
+  }
+  function hide() {
+    if (!opened) return;
+    if (viewing) hideView();
+    opened = false;
+    root.classList.remove('on'); root.setAttribute('aria-hidden', 'true');
+    if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+    document.dispatchEvent(new CustomEvent('skypromo', { detail: { open: false } }));
+  }
+  // fermer = revenir en arrière dans l'historique (le bouton retour du téléphone ferme aussi la galerie)
+  function close() {
+    if (viewing) hideView();
+    const st = history.state && history.state.skyPromo;
+    if (st) history.go(st === 2 ? -2 : -1); else hide();
+  }
+  addEventListener('popstate', () => {
+    const st = history.state && history.state.skyPromo;
+    if (viewing && st !== 2) hideView();
+    if (opened && !st) hide();
+  });
+
+  addEventListener('keydown', (e) => {
+    if (!opened) return;
+    e.stopImmediatePropagation();
+    if (e.key === 'Escape') { e.preventDefault(); if (viewing) closeView(); else close(); }
+    else if (viewing && e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    else if (viewing && e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  }, true);
+
+  window.SkyPromo = { open, close, get count() { return flat.length; }, get isOpen() { return opened; } };
+})();

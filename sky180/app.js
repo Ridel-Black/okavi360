@@ -1224,6 +1224,7 @@
     // photo classique : plus de petits pas au sol, on change de pièce par le plan
     pano.open(img.src, [], null, img, opts);
   }
+  const PROMO_GROUP = { salon: 'salon', repas: 'repas', cuisine: 'cuisine', entree: 'hall', ch1: 'chambres', ch2: 'chambres', ch3: 'chambres', mezz: 'salon', sdb: 'sdb' };
   function buildBar(r) {
     const n = state.floor;
     $('#rbFloor').textContent = state.tour === 'apt' ? `Étage ${n} · Appartement ${aptNo(n, state.apt)}` : `SKY 180 · ${r.sub}`;
@@ -1231,7 +1232,13 @@
     $('#rbBack').textContent = state.tour === 'apt' ? 'Retour à la maquette' : 'Retour à la tour';
     const chips = $('#rbChips'); chips.innerHTML = '';
     const nv = viewsOf(r).length;
-    if (nv > 1) {
+    if (window.SkyPromo) {
+      // toutes les photos du promoteur (rendus, tour, flyer, brochure), ouvertes sur celles de cette pièce
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'alt glass'; b.textContent = `Photos du promoteur (${window.SkyPromo.count})`;
+      b.addEventListener('click', () => window.SkyPromo.open(PROMO_GROUP[r.id] || 'salon'));
+      chips.appendChild(b);
+    } else if (nv > 1) {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'alt glass'; b.textContent = (state.angle % nv) === 0 && pano360Of(r) ? `Photos du promoteur (${nv - 1})` : `Autre vue ${(state.angle % nv) + 1}/${nv}`;
       b.addEventListener('click', () => switchRoom(r, state.angle + 1));
