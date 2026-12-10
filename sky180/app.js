@@ -21,6 +21,9 @@
   const IW = 2560, IH = 1440;
   const DOTS = window.DOTS || { floor: {}, apt: {} };
   const CLIPS = window.SKY_CLIPS || {};
+  // Téléphone : pas de film « les étages s'envolent » (plateaux marron qui couvraient la maquette sur petit écran,
+  // et 3 Mo de vidéo qui retardaient l'image de l'étage sur un réseau lent) : la tour plonge puis se fond dans la maquette.
+  if (SMALL) delete CLIPS.floor;
   const WA_NUMBER = ''; // numéro WhatsApp du promoteur, ex. 243XXXXXXXXX
   const waLink = (t) => `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(t)}`;
 
@@ -127,7 +130,8 @@
   const DOOR_SND = 'assets/sons/porte.m4a';
   const CLICK_SND = 'assets/sons/clic.wav'; // un vrai petit clic à chaque clic ; le whoosh reste pour les zooms
   const SFX = (() => {
-    let ctx = null, out = null, on = sessionStorage.getItem('sky-mute') !== '1';
+    let ctx = null, out = null, on = true;
+    try { on = sessionStorage.getItem('sky-mute') !== '1'; } catch (e) {} // stockage bloqué (cookies refusés, navigateur intégré) : son activé
     const subs = [], bufs = {};
     function init() {
       if (ctx) return ctx;
@@ -171,7 +175,7 @@
     return {
       get on() { return on; },
       set(v) {
-        on = v; sessionStorage.setItem('sky-mute', v ? '0' : '1');
+        on = v; try { sessionStorage.setItem('sky-mute', v ? '0' : '1'); } catch (e) {}
         if (init()) { ctx.resume(); out.gain.setTargetAtTime(v ? 1 : 0, ctx.currentTime, 0.06); }
         subs.forEach((f) => f(on));
       },
@@ -203,7 +207,7 @@
         air(t, 1.8, 0.02, 1200, 3000);
       },
       // vrais sons enregistrés (fichiers), joués à travers le même volume que le reste
-      load(url) { if (!init()) return Promise.resolve(null); return (bufs[url] ||= fetch(url).then((r) => r.arrayBuffer()).then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej))).catch(() => null)); },
+      load(url) { if (!init()) return Promise.resolve(null); return (bufs[url] || (bufs[url] = fetch(url).then((r) => r.arrayBuffer()).then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej))).catch(() => null))); },
       async play(url, v = 1) {
         if (!init()) return; ctx.resume(); if (!on) return;
         const b = await this.load(url); if (!b) return;
@@ -666,7 +670,7 @@
       const T = TYPES[ch], off = false, av = isAvail(n, k);
       const label = `${aptNo(n, k)} · ${T.name} · ${av ? 'disponible' : 'réservé'}`;
       const dot = DOTS.floor[k] ? makeDot(FL, floorDot(k), label, () => { if (!spinDragged) atDoor(k); }, off ? 'off' : av ? '' : 'taken') : null;
-      (FL.dotEls ||= {})[k] = dot;
+      (FL.dotEls || (FL.dotEls = {}))[k] = dot;
       return { label: `Appartement ${aptNo(n, k)} <small>${T.name} · ${T.sf} m² · ${av ? 'disponible' : 'réservé'}</small>`, cls: off ? 'off' : av ? '' : 'taken', dot, go: () => atDoor(k) };
     });
     FL.dots.classList.remove('labels');
@@ -1288,7 +1292,7 @@
   // ---------- la porte : film 3D, numéro sur la plaque, son, puis le salon ----------
   const doorFilm = $('#doorFilm'), doorStage = $('#doorStage'), doorNum = $('#doorNum');
   let plateP = null;
-  const loadPlate = () => (plateP ||= CLIPS.door?.plate ? fetch(CLIPS.door.plate).then((r) => r.json()).catch(() => null) : Promise.resolve(null));
+  const loadPlate = () => plateP || (plateP = CLIPS.door?.plate ? fetch(CLIPS.door.plate).then((r) => r.json()).catch(() => null) : Promise.resolve(null));
   const soundBtn = $('#doorSound');
   SFX.onChange((on) => { soundBtn.textContent = on ? 'Son activé' : 'Son coupé'; soundBtn.setAttribute('aria-pressed', String(on)); });
   soundBtn.addEventListener('click', () => SFX.set(!SFX.on));
@@ -1378,7 +1382,7 @@
     const src = CLIPS.doorin?.src;
     if (!src || reduce || !walk) return Promise.resolve(false);
     walk.warm?.('entree');   // la vue d'arrivée (et sa version fine) se télécharge pendant qu'on est devant la porte
-    return (doorInP ||= (async () => {
+    return doorInP || (doorInP = (async () => {
       const url = await warm(src);
       if (doorIn.dataset.src !== url) {
         doorIn.src = url; doorIn.dataset.src = url;
@@ -1787,8 +1791,12 @@
   // ne doit jamais attendre le réseau (sinon le zoom « cale »).
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1200));
   idle(() => {
-    armClip(CLIPS.floor?.src); preload('assets/floor.jpg');
-    setTimeout(() => { warm(CLIPS.floor?.rev); warm(CLIPS.door?.src); loadPlate(); }, 3000);
-    setTimeout(() => { warm(CLIPS.doorin?.src); preload('assets/apt.jpg'); }, 6000);
+    // d'abord l'image de l'étage (légère, indispensable) ; les vidéos ensuite, pour ne pas lui prendre le réseau
+    const flReady = loadImg('assets/floor.jpg');
+    armClip(CLIPS.floor?.src);
+    Promise.race([flReady, wait(8000)]).then(() => {
+      setTimeout(() => { warm(CLIPS.floor?.rev); warm(CLIPS.door?.src); loadPlate(); }, 1500);
+      setTimeout(() => { warm(CLIPS.doorin?.src); preload('assets/apt.jpg'); }, 4500);
+    });
   }, { timeout: 2500 });
 })();

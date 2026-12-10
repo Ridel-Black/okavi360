@@ -22,7 +22,8 @@
   // la vue où l'on se trouve est remplacée par une version plus fine si l'appareil peut la tenir :
   // 8K sur ordinateur, 6K sur téléphone récent. Les appareils modestes restent en 4K (aucun risque de plantage).
   const MAXTEX = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
-  const MEM = navigator.deviceMemory || 8;
+  // iPhone/iPad ne donnent pas leur mémoire : sur petit écran on reste prudent (360 en 4K, pas de 6K de 72 Mo)
+  const MEM = navigator.deviceMemory || (SMALL ? 3 : 8);
   const HDOK = (n) => DATA.hd === true || (DATA.hdl || []).includes(n.id);
   const HDSUF = !(DATA.hd || (DATA.hdl || []).length) || MAXTEX < 8192 || MEM < 3 ? null : SMALL ? (MEM >= 4 ? '_md' : null) : '_hd';
   let hd = null; // { n, tex } : une seule vue fine à la fois en mémoire
@@ -66,6 +67,11 @@
   const DW = 512, DH = 256, LOG400 = Math.log(400);
   async function bitmap(url) {
     const b = await (await fetch(url)).blob();
+    if (typeof createImageBitmap !== 'function') { // vieux Safari : image classique
+      const u = URL.createObjectURL(b), im = new Image(); im.src = u;
+      await (im.decode ? im.decode() : new Promise((r, j) => { im.onload = r; im.onerror = j; }));
+      return im;
+    }
     try { return await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); }
     catch { return await createImageBitmap(b); }
   }

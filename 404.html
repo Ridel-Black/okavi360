@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Okavi 360 · Lien incomplet</title>
+<script>
+/* Lien mal recopié (majuscules, point ou parenthèse collés à la fin, « # » abîmé) : on remet sur la bonne page.
+   Écrit en ancien JavaScript pour marcher sur tous les téléphones. */
+(function () {
+  var base = '/okavi360/';
+  var p = decodeURIComponent(location.pathname || '').replace(/ /g, ' ');
+  var hash = location.hash || '';
+  var i = p.indexOf('#');
+  if (i >= 0) { hash = hash || p.slice(i); p = p.slice(0, i); } // « %23appart-1204 » -> « #appart-1204 »
+  p = p.toLowerCase().replace(/[\s.,;:!?)\]>'"]+$/, '');
+  var dest = null;
+  if (p.indexOf(base + 'sky180') === 0) dest = base + 'sky180/';
+  else if (p.replace(/\/+$/, '') === base.replace(/\/+$/, '') || p.indexOf(base + 'index') === 0) dest = base;
+  if (dest && dest !== location.pathname) location.replace(dest + location.search + hash);
+})();
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #16110e; color: #f4ece4; font: 16px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px; box-sizing: border-box; text-align: center; }
+  h1 { font-weight: 400; font-size: 26px; margin: 0 0 10px; }
+  p { color: rgba(244, 236, 228, .7); margin: 0 0 26px; max-width: 420px; }
+  a { display: inline-block; padding: 14px 26px; border-radius: 999px; background: #d3a084; color: #16110e; text-decoration: none; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Lien incomplet</h1>
+  <p>L'adresse a dû être mal recopiée. La visite est juste ici :</p>
+  <a href="/okavi360/sky180/">Ouvrir la visite SKY 180</a>
+</main>
+</body>
+</html>
