@@ -560,10 +560,12 @@
   // (moins de 300 Ko/s). On garde alors le réseau pour les images (étage, porte, vues 360) et on saute les vidéos de la porte.
   const NC = navigator.connection;
   let slowNet = !!(NC && (NC.saveData || (NC.downlink && NC.downlink < 1.5)));
-  function measureNet(url) {
+  // (iPhone : pas de navigator.connection, et avant iOS 16.4 la taille reçue n'est pas donnée : on prend alors la taille connue)
+  function measureNet(url, bytes = 0) {
     try {
       const e = performance.getEntriesByName(new URL(url, location.href).href).pop();
-      if (e && e.encodedBodySize > 150000 && e.responseEnd > e.responseStart && e.encodedBodySize / (e.responseEnd - e.responseStart) < 300) slowNet = true;
+      const size = (e && e.encodedBodySize) || bytes, t0 = e && (e.responseStart || e.requestStart || e.startTime);
+      if (e && size > 150000 && e.responseEnd > t0 && size / (e.responseEnd - t0) < 300) slowNet = true;
     } catch (e) {}
   }
   const blobs = new Map();
@@ -572,6 +574,17 @@
     if (!blobs.has(src)) blobs.set(src, fetch(src).then((r) => r.blob()).then((b) => URL.createObjectURL(b)).catch(() => src));
     return blobs.get(src);
   };
+  // iPhone : Safari peut ne jamais dire qu'une vidéo est prête, ou la mettre en pause (appli changée, mode économie
+  // d'énergie). On n'attend donc jamais une vidéo indéfiniment : la visite continue sans elle.
+  const canPlay = (v, ms = 6000) => new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('vidéo lente')), ms);
+    v.oncanplay = () => { clearTimeout(t); res(); }; v.onerror = () => { clearTimeout(t); rej(new Error('vidéo')); }; v.load();
+  });
+  const played = (v, rate = 1) => new Promise((res) => {
+    const d = Number.isFinite(v.duration) ? v.duration : 6, t = setTimeout(done, (d / (rate || 1) + 2) * 1000);
+    function done() { clearTimeout(t); v.onended = v.onpause = null; res(); }
+    v.onended = v.onpause = done;
+  });
   async function playClip(src, rate = 1, onPlay) {
     if (!src || reduce) return false;
     placeClip();
@@ -580,13 +593,13 @@
     if (!ready) clip.src = await warm(src);
     clip.playbackRate = rate; clip.defaultPlaybackRate = rate;
     try {
-      if (!ready) await new Promise((res, rej) => { clip.oncanplay = res; clip.onerror = rej; clip.load(); });
+      if (!ready) await canPlay(clip);
       clip.currentTime = 0;
       await clip.play();
     } catch { return false; }
     show(clip); SFX.whoosh(clip.duration / (rate || 1) || 1.6);
     onPlay?.();
-    await new Promise((res) => { clip.onended = res; });
+    await played(clip, rate);
     return true;
   }
   const endClip = () => { hide(clip); clip.pause(); };
@@ -800,7 +813,7 @@
     if (!ready) clip.src = await warm(src);
     clip.playbackRate = rate; clip.defaultPlaybackRate = rate;
     try {
-      if (!ready) await new Promise((res, rej) => { clip.oncanplay = res; clip.onerror = rej; clip.load(); });
+      if (!ready) await canPlay(clip);
       clip.currentTime = 0;
       clip.style.transition = 'none'; clip.style.opacity = 0; show(clip);
       await clip.play();
@@ -809,7 +822,7 @@
     clip.style.transition = `opacity ${fade}ms ease`; clip.style.opacity = 1;
     SFX.whoosh(clip.duration / (rate || 1) || 1.6);
     wait(fade).then(() => onShown?.());
-    await new Promise((res) => { clip.onended = res; });
+    await played(clip, rate);
     clip.style.transition = ''; clip.style.opacity = '';
     return true;
   }
@@ -1051,6 +1064,9 @@
     const gl = cv.getContext('webgl', { antialias: false, alpha: false }) || cv.getContext('experimental-webgl');
     if (!gl) return null;
     const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    // iPhone : en revenant d'une autre appli, Safari peut effacer la 3D : gpu() recrée tout (sinon écran noir)
+    let uAng, uFov, tex, lastImg = null;
+    function gpu() {
     const pr = gl.createProgram();
     gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}'));
     gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `precision highp float;varying vec2 v;uniform sampler2D tex;uniform vec2 ang;uniform vec2 fov;
@@ -1066,9 +1082,11 @@
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const uAng = gl.getUniformLocation(pr, 'ang'), uFov = gl.getUniformLocation(pr, 'fov');
-    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    uAng = gl.getUniformLocation(pr, 'ang'); uFov = gl.getUniformLocation(pr, 'fov');
+    tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b));
+    }
+    gpu();
     const MAXT = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), SMALL ? 4096 : 8192);
     const D = Math.PI / 180;
     let yaw = 0, pitch = 0, fov = 72, ty = 0, tp = 0, tf = 72, vy = 0, vp = 0, drag = null, pinch = null, idle = 0, live = false;
@@ -1115,6 +1133,7 @@
       if (best !== front) { front?.el.classList.remove('front'); front = best; front?.el.classList.add('front'); }
     }
     function upload(img) {
+      lastImg = img;
       let src = img;
       if (img.naturalWidth > MAXT) { const c = document.createElement('canvas'); c.width = MAXT; c.height = MAXT / 2; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); src = c; }
       gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
@@ -1146,6 +1165,8 @@
       requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);
+    cv.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    cv.addEventListener('webglcontextrestored', () => { gpu(); if (lastImg) upload(lastImg); size(); if (live) draw(); });
     function open(img, opts = {}) {
       upload(img); size();
       const f0 = baseFov();
@@ -1367,7 +1388,7 @@
     plateTrack = plate?.plate || [];
     if (doorFilm.dataset.src !== src) {
       doorFilm.src = src; doorFilm.dataset.src = src;
-      await new Promise((res, rej) => { doorFilm.oncanplay = res; doorFilm.onerror = rej; doorFilm.load(); });
+      try { await canPlay(doorFilm, 8000); } catch (e) { delete doorFilm.dataset.src; throw e; }
     }
   }
   function fillDoorInfo() {
@@ -1466,7 +1487,8 @@
     if (!reduce && filmOk && doorFilm.readyState >= 2) {
       doorFilm.currentTime = 0; $('#doorCaption').classList.add('on');
       try { await doorFilm.play(); } catch {}
-      while (!doorFilm.paused && doorFilm.currentTime < DOOR_STOP - 0.02) await wait(16);
+      const tEnd = performance.now() + (DOOR_STOP + 3) * 1000;
+      while (!doorFilm.paused && doorFilm.currentTime < DOOR_STOP - 0.02 && performance.now() < tEnd) await wait(16);
       doorFilm.pause();
       $('#doorCaption').classList.remove('on');
     } else {
@@ -1522,8 +1544,14 @@
       const walkP = Promise.resolve(openPano(r, img, { yaw: 0, z: 1.0, walk: { yaw: 90, fov: clipFov() } }));
       show(roomLayer); hide(AP.layer); hide(FL.layer); setView('enter-room');
       setTimeout(() => doorFilm.pause(), 450);
+      const t1 = performance.now(), lim = ((doorIn.duration || 9) + 4) * 1000;
       await Promise.all([walkP.catch(() => {}), new Promise((res) => {
-        const chk = () => (doorIn.ended || doorIn.currentTime >= (doorIn.duration || 9) - 0.04 ? res() : requestAnimationFrame(chk)); chk();
+        const chk = () => {
+          if (doorIn.ended || doorIn.currentTime >= (doorIn.duration || 9) - 0.04 || performance.now() - t1 > lim) return res();
+          if (doorIn.paused) doorIn.play().catch(() => {});   // iPhone : relance au retour d'une autre appli
+          requestAnimationFrame(chk);
+        };
+        chk();
       })]);
       await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
       finished = true;
@@ -1548,13 +1576,15 @@
         if (doorFilm.currentTime >= DOOR_STOP - 0.05) { SFX.door(); rang = true; }
         await doorFilm.play();
         ok = true;
+        const t0w = performance.now();
         const watch = () => {
-          if (finished) return;
+          if (finished || pushing || entering) return;
           const t = doorFilm.currentTime;
           if (!rang && t >= DOOR_STOP - 0.02) { rang = true; SFX.door(); }
           // la porte s'entrouvre : on coupe AVANT de voir l'intérieur du vieux film (ancien salon)
           // et on avance dans la lumière de l'entrebâillement jusqu'à la vraie scène.
-          if (t >= DOOR_CUT - 0.22) { goIn(); return; }
+          if (t >= DOOR_CUT - 0.22 || performance.now() - t0w > (DOOR_CUT + 6) * 1000) { goIn(); return; }
+          if (doorFilm.paused && !doorFilm.ended) doorFilm.play().catch(() => {});   // iPhone : relance au retour d'une autre appli
           requestAnimationFrame(watch);
         };
         watch();
@@ -1843,7 +1873,7 @@
     const flReady = loadImg('assets/floor.jpg');
     armClip(CLIPS.floor?.src);
     Promise.race([flReady, wait(8000)]).then(() => {
-      measureNet('assets/floor.jpg');
+      measureNet('assets/floor.jpg', 340000);
       // dans l'ordre de la visite : la porte (image fixe), puis l'entrée de l'appartement en 360, puis les vidéos
       loadImg('assets/door_stop.jpg').then(() => walk?.warm?.('entree'));
       setTimeout(() => { if (!slowNet) { warm(CLIPS.floor?.rev); warm(CLIPS.door?.src); } loadPlate(); }, 1500);

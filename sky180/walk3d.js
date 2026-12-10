@@ -36,7 +36,12 @@
   const prog = (vs, fs) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(p)); return null; } return p; };
   // la couleur de chaque point vient de SA direction vue depuis le centre de prise de vue : exact au repos,
   // et projection correcte pendant le déplacement
-  const PM = prog(
+  // iPhone : en revenant d'une autre appli (WhatsApp…), Safari peut effacer la 3D ; tout ce qui est sur la carte
+  // graphique est alors recréé par gpu() (sinon écran noir).
+  let PM, PD, U, aPos, aQ, ibo, quad, lost = false;
+  function gpu() {
+  if (DER) gl.getExtension('OES_standard_derivatives');   // à réactiver après chaque retour de la 3D
+  PM = prog(
     'attribute vec3 pos;uniform mat4 vp;varying vec3 wp;void main(){wp=pos;gl_Position=vp*vec4(pos,1.);}',
     (DER ? '#extension GL_OES_standard_derivatives : enable\n' : '') +
     `precision ${HP ? 'highp' : 'mediump'} float;varying vec3 wp;uniform vec3 ctr;uniform sampler2D tex;uniform float alpha;uniform float lift;uniform float cut;uniform vec3 eye;uniform vec2 mgk;
@@ -47,26 +52,32 @@
       vec3 de=normalize(wp-eye);float mg=length(vec2(length(dFdx(de)),length(dFdy(de))))/max(ad,1e-6);a*=1.-smoothstep(mgk.x,mgk.y,mg);if(a<.004)discard;}` : '') +
     `float u=atan(d.x,d.y)/6.2831853+.5;float v=.5-asin(clamp(d.z,-1.,1.))/3.1415927;
      vec3 c=texture2D(tex,vec2(u,v)).rgb;gl_FragColor=vec4(c*lift,a);}`);
-  const PD = prog(
+  PD = prog(
     'attribute vec2 q;uniform mat4 vp;uniform vec3 c;uniform float r;varying vec2 l;void main(){l=q;gl_Position=vp*vec4(c+vec3(q*r,0.),1.);}',
     `precision mediump float;varying vec2 l;uniform float a;uniform float fill;
      void main(){float d=length(l);if(d>1.)discard;float ring=smoothstep(.74,.8,d)*(1.-smoothstep(.93,1.,d));
      float al=max(ring,fill*(1.-smoothstep(.7,.8,d)));gl_FragColor=vec4(1.,1.,1.,al*a);}`);
-  if (!PM || !PD) return;   // shaders refusés par ce téléphone : la visite garde la photo 360 simple (pas d'écran noir)
+  if (!PM || !PD) return false;
   const L = (p, n) => gl.getUniformLocation(p, n);
-  const U = { vp: L(PM, 'vp'), ctr: L(PM, 'ctr'), tex: L(PM, 'tex'), alpha: L(PM, 'alpha'), lift: L(PM, 'lift'), cut: L(PM, 'cut'), eye: L(PM, 'eye'), mgk: L(PM, 'mgk'), dvp: L(PD, 'vp'), dc: L(PD, 'c'), dr: L(PD, 'r'), da: L(PD, 'a'), dfill: L(PD, 'fill') };
-  const aPos = gl.getAttribLocation(PM, 'pos'), aQ = gl.getAttribLocation(PD, 'q');
+  U = { vp: L(PM, 'vp'), ctr: L(PM, 'ctr'), tex: L(PM, 'tex'), alpha: L(PM, 'alpha'), lift: L(PM, 'lift'), cut: L(PM, 'cut'), eye: L(PM, 'eye'), mgk: L(PM, 'mgk'), dvp: L(PD, 'vp'), dc: L(PD, 'c'), dr: L(PD, 'r'), da: L(PD, 'a'), dfill: L(PD, 'fill') };
+  aPos = gl.getAttribLocation(PM, 'pos'); aQ = gl.getAttribLocation(PD, 'q');
+  ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, IDX, gl.STATIC_DRAW);
+  quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  return true;
+  }
 
   // ---------- grille sphérique (indices communs à tous les points)
-  const GW = SMALL ? 128 : 256, GH = SMALL ? 64 : 128;   // maillage fin : les objets gardent leur forme quand on avance
+  // maillage fin, LE MÊME sur tous les appareils (téléphone, iPhone, ordinateur) : les objets gardent leur forme quand on
+  // avance. Un maillage plus grossier sur téléphone déformait les meubles en passant d'une pièce à l'autre.
+  const GW = 256, GH = 128;
   const idx = [];
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
     const a = j * (GW + 1) + i, b = a + 1, c = a + GW + 1, d = c + 1;
     idx.push(a, c, b, b, c, d);
   }
-  const ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+  const IDX = new Uint16Array(idx);
   const NIDX = idx.length;
-  const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  if (!gpu()) return;   // shaders refusés par ce téléphone : la visite garde la photo 360 simple (pas d'écran noir)
 
   // ---------- chargement d'un point : image 360 + profondeur
   const DW = 512, DH = 256, LOG400 = Math.log(400);
@@ -217,6 +228,9 @@
   // optique (zoom), qui ne déforme rien. Le zoom de chaque vue est réglé pour que le fond de la pièce, devant,
   // garde exactement la même taille dans les deux photos pendant le fondu.
   const SEG_A = 0.35;
+  // …et jamais à plus de SEG_MAX mètres : entre deux pièces éloignées (4-5 m), 35 % faisait regarder une photo à presque
+  // 2 m de son point de prise de vue, et les meubles se déchiraient en dents de scie. Le reste est fait par le zoom.
+  const SEG_MAX = 0.4;
   // Fondu COURT (45 → 55 % du passage) : les deux photos ne sont vues du même endroit qu'à peu près ; plus le fondu
   // dure, plus on voit d'images doubles (deux miroirs, deux tableaux). Un dixième du passage suffit à l'œil.
   // Et pendant le passage, un point de la photo « tiré » plus de MG0 fois (mur vu de biais, marche d'escalier)
@@ -253,11 +267,12 @@
       ds.sort((x, y) => x - y); D = ds[3];
     }
     D = Math.min(25, Math.max(D, Lf + 0.9));
-    const pc = a.p.map((v, k) => v + dv[k] * lt * SEG_A);
-    const pn = b.p.map((v, k) => v - dv[k] * (1 - lt) * SEG_A);
+    const sa = Math.min(SEG_A, SEG_MAX / L);
+    const pc = a.p.map((v, k) => v + dv[k] * lt * sa);
+    const pn = b.p.map((v, k) => v - dv[k] * (1 - lt) * sa);
     const R = Math.max(0.5, D - lt * Lf);                          // distance réelle du sujet depuis la position « vraie »
-    const mc = Math.min(1.4, Math.max(1, (D - lt * Lf * SEG_A) / R));             // vue de départ : on zoome (on est censé être plus près)
-    const mn = Math.min(1, Math.max(0.35, (D - Lf + (1 - lt) * Lf * SEG_A) / R)); // vue d'arrivée : on dézoome
+    const mc = Math.min(2, Math.max(1, (D - lt * Lf * sa) / R));             // vue de départ : on zoome (on est censé être plus près)
+    const mn = Math.min(1, Math.max(0.35, (D - Lf + (1 - lt) * Lf * sa) / R)); // vue d'arrivée : on dézoome
     const tf2 = Math.tan((fov * D2R) / 2);
     const fc = (2 * Math.atan(tf2 / mc)) / D2R, fn = Math.min(150, (2 * Math.atan(tf2 / mn)) / D2R);
     return { Mc: viewProj(pc, fc), Mn: viewProj(pn, fn), ec: pc, en: pn };
@@ -265,7 +280,7 @@
   let hover = null; // { hit:[x,y,z], target:node }
   const FLOORZ = 0.025;
   function draw() {
-    if (!cur?.tex) return;
+    if (!cur?.tex || lost) return;
     const M = viewProj();
     const C = seg && nxt && SEG_ON ? segCams() : { Mc: M, Mn: M, ec: pos, en: pos };
     gl.viewport(0, 0, cv.width, cv.height);
@@ -463,6 +478,14 @@
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
+  cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
+  cv.addEventListener('webglcontextrestored', () => {
+    lost = false; hdJob++; hd = null;
+    for (const n of nodes) { n.tex = n.vbo = null; n.ready = null; }
+    if (!gpu()) return;
+    const a = cur, b = nxt;
+    if (a) load(a).then(() => { dirty = true; if (b) load(b).catch(() => {}); if (!busy) sharpen(a); }).catch(() => {});
+  });
 
   // ---------- API pour le site
   const ROOM_SPOT = { salon: [5.9, 2.4], repas: [2.75, 4.5], cuisine: [1.4, 1.2], entree: [1.2, 5.6], ch1: [9.3, 1.6], ch2: [9.3, 1.6], sdb: [9.6, 5.1], couloir: [7.4, 5.2] };
