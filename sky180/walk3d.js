@@ -248,6 +248,10 @@
     return smooth(0.5 - mixW, 0.5 + mixW, e);
   }
   let seg = null; // { a, b, lt, L, dv:[x,y,z], DC }
+  // Passage « propre » d'une pièce à l'autre (boutons de pièce) : chaque photo n'est montrée QUE depuis son propre point
+  // de prise de vue (image exacte, aucune déformation possible) ; on avance par un zoom optique et la pièce d'arrivée
+  // se fond par-dessus, déjà tournée dans le sens de la marche. { a, b, e } (e : 0 → 1)
+  let jump = null;
   function setSeg(a, b, lt) {
     if (!seg || seg.a !== a || seg.b !== b) {
       const dv = [b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]];
@@ -286,6 +290,15 @@
     gl.viewport(0, 0, cv.width, cv.height);
     gl.clearColor(0.05, 0.04, 0.035, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    if (jump && jump.b.tex) {
+      const e = jump.e, t = Math.tan((fov * D2R) / 2);
+      const kc = 1 + 0.45 * e, kn = 0.72 + 0.28 * e;            // départ : on zoome vers l'avant ; arrivée : plus large → normal
+      const fc = (2 * Math.atan(t / kc)) / D2R, fn = (2 * Math.atan(t / kn)) / D2R;
+      drawNode(jump.a, 1, viewProj(jump.a.p, fc), 1, 0, jump.a.p);
+      if (mix > 0) { gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(jump.b, mix, viewProj(jump.b.p, fn), 1, 0, jump.b.p); }
+      gl.disable(gl.DEPTH_TEST);
+      return;
+    }
     if (nxt?.tex && DER) {
       // 1) fond complet : la vue d'arrivée, c'est elle qui voit ce que les meubles cachaient au départ
       drawNode(nxt, 1, C.Mn, 1, 0, C.en);
@@ -360,6 +373,9 @@
   const walkFov = () => baseFov();   // angle inchangé : on ne grossit jamais la photo pendant la marche
   async function goNode(n, opts = {}) {
     if (!n || n === cur || busy) return;
+    // Points de transition FIXES partout (toucher au sol compris) : une photo n'est jamais regardée ailleurs que depuis
+    // son point de prise, donc rien ne peut se déchirer. (L'ancien passage « en marchant » ci-dessous n'est plus utilisé.)
+    if (cur) return jumpTo(n, opts.yaw ?? null);
     busy = true; hover = null; cv.classList.add('moving');
     try { await load(n); } catch { busy = false; cv.classList.remove('moving'); return; }
     const near = cur && (cur.nb.has(n.i) || Math.hypot(n.x - cur.x, n.y - cur.y) < 2.2);
@@ -587,13 +603,40 @@
     onArrive?.(cur);
     trim(cur); preloadAround(cur); sharpen(cur);
   }
+  async function jumpTo(n, endYaw) {
+    if (busy || !n || n === cur || !cur) return;
+    busy = true; hover = null; cv.classList.add('moving');
+    try { await load(n); } catch { busy = false; cv.classList.remove('moving'); return; }
+    const a = cur;
+    // on avance (zoom optique) pendant que la pièce d'arrivée apparaît en fondu, et le regard pivote déjà vers le
+    // meilleur plan de cette pièce : on n'arrive jamais face à un mur (rotation = image exacte, rien ne se déforme)
+    walking = true;
+    // toucher au sol : le regard reste là où le visiteur regardait… sauf si, à l'arrivée, on serait collé à un mur
+    // (moins de 1,2 m devant) : on se tourne alors vers le meilleur plan de la pièce
+    if (endYaw == null && n.dm && depthAt(n, Math.sin(ty), Math.cos(ty), 0) < 1.2) endYaw = bestYaw(n);
+    if (endYaw != null) ty = near(endYaw * D2R);
+    const T = reduce ? 1 : 1100, t0 = performance.now();
+    jump = { a, b: n, e: 0 }; nxt = n;
+    await new Promise((res) => {
+      const step = (now) => {
+        const x = Math.min(1, (now - t0) / T), e = x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+        jump.e = e; mix = smooth(0.32, 0.68, e); dirty = true;
+        if (x < 1) requestAnimationFrame(step); else res();
+      };
+      requestAnimationFrame(step);
+    });
+    jump = null; cur = n; nxt = null; mix = 0; seg = null; pos = [...n.p]; walking = false;
+    if (endYaw != null) { ty = near(endYaw * D2R); settleUntil = performance.now() + 2600; }   // fin du pivot, en douceur
+    busy = false; cv.classList.remove('moving'); dirty = true;
+    onArrive?.(cur);
+    trim(cur); preloadAround(cur); sharpen(cur);
+  }
   async function goRoom(roomId) {
     const n = nodeForRoom(roomId);
     if (!cur) return open(roomId);
     if (n === cur) { if (!busy) { ty = near(bestYaw(n) * D2R); settleUntil = performance.now() + 2600; } return; }
-    const path = route(cur, n);
-    if (path && path.length >= 2 && !reduce) return walkPath(path, bestYaw(n));
-    return goNode(n, { yaw: bestYaw(n) });
+    // boutons de pièce : passage propre (jamais de photo déformée), même sur un long trajet entre deux pièces
+    return jumpTo(n, bestYaw(n));
   }
   window.SkyWalk = {
     canvas: cv, open, stop, goRoom, has, warm, get tier() { return HDSUF || 'base'; },

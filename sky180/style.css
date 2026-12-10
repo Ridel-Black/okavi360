@@ -580,6 +580,11 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
 #film .film-ui { position: absolute; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; gap: 8px; transition: opacity .5s ease; }
 #film.idle .film-ui { opacity: 0; }
 #film.idle { cursor: none; }
+/* rond de chargement du film : n'apparaît qu'après un court instant (pas de clignotement) */
+#film .film-load { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; pointer-events: none; opacity: 0; transition: opacity .25s ease; color: var(--ink-dim); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+#film.loading .film-load { opacity: 1; transition-delay: .35s; }
+#film .film-load i { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,.16); border-top-color: rgba(211,160,132,.95); animation: filmSpin .9s linear infinite; }
+@keyframes filmSpin { to { transform: rotate(360deg); } }
 
 /* ---------- logo SKY 180 : tour dorée bien visible, nom plus sobre (retours de Ridel) ---------- */
 .top { align-items: flex-start; }

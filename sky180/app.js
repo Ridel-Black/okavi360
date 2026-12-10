@@ -1408,24 +1408,53 @@
   let filmIdle = 0;
   if (CLIPS.film?.src) $('#diFilm').hidden = false;
   const filmWake = () => { film.classList.remove('idle'); clearTimeout(filmIdle); filmIdle = setTimeout(() => film.classList.add('idle'), 2200); };
+  // Comme sur les réseaux sociaux : on démarre tout de suite dans la qualité adaptée à la connexion, un rond de
+  // chargement s'affiche si la vidéo attend le réseau, et si elle s'arrête plus d'un instant on passe tout seul à la
+  // version plus légère, au même endroit du film (1080p → 720p → 480p). Le film n'a pas de son : il reste muet,
+  // ce qui permet à l'iPhone de le lancer sans condition.
+  const filmLoad = document.createElement('div'); filmLoad.className = 'film-load'; filmLoad.setAttribute('aria-hidden', 'true');
+  filmLoad.innerHTML = '<i></i><span>Chargement du film…</span>'; film.appendChild(filmLoad);
+  const filmSrcs = () => { const c = CLIPS.film; return [c.src, c.small || c.src, c.low || c.small || c.src]; };
+  let filmTier = 0, filmFloor = 0, filmPlayed = false, filmStall = 0;
+  function setFilmSrc(tier, at = 0) {
+    const s = filmSrcs()[tier]; filmTier = tier;
+    if (filmVid.dataset.src !== s) { filmVid.src = s; filmVid.dataset.src = s; }
+    if (at > 0) { const go = () => { try { filmVid.currentTime = at; } catch {} }; filmVid.readyState >= 1 ? go() : filmVid.addEventListener('loadedmetadata', go, { once: true }); }
+  }
+  const filmPlay = () => filmVid.play().catch(() => {});
   function openFilm() {
     const c = CLIPS.film; if (!c) return;
-    const fsrc = c.small && (Math.min(screen.width, screen.height) < 700 || navigator.connection?.saveData) ? c.small : c.src;
-    if (filmVid.dataset.src !== fsrc) { filmVid.src = fsrc; filmVid.dataset.src = fsrc; if (c.poster) filmVid.poster = c.poster; }
-    filmVid.currentTime = 0; filmVid.muted = false;
-    film.classList.add('on'); film.setAttribute('aria-hidden', 'false'); filmWake();
-    filmVid.play().catch(() => { filmVid.muted = true; filmVid.play().catch(() => {}); });
+    if (c.poster) filmVid.poster = c.poster;
+    const want = slowNet || navigator.connection?.saveData ? 2 : Math.min(screen.width, screen.height) < 700 ? 1 : 0;
+    filmPlayed = false; clearTimeout(filmStall);
+    filmVid.muted = true; filmVid.preload = 'auto';
+    setFilmSrc(Math.max(want, filmFloor));
+    try { filmVid.currentTime = 0; } catch {}
+    film.classList.add('on', 'loading'); film.setAttribute('aria-hidden', 'false'); filmWake();
+    filmPlay();
   }
   function closeFilm() {
     if (!film.classList.contains('on')) return false;
-    filmVid.pause(); clearTimeout(filmIdle); film.classList.remove('on', 'idle'); film.setAttribute('aria-hidden', 'true');
+    filmVid.pause(); clearTimeout(filmIdle); clearTimeout(filmStall); film.classList.remove('on', 'idle', 'loading'); film.setAttribute('aria-hidden', 'true');
+    // on arrête le téléchargement : le réseau reste libre pour la visite
+    filmVid.removeAttribute('src'); filmVid.dataset.src = ''; filmVid.load();
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     return true;
   }
+  filmVid.addEventListener('waiting', () => {
+    if (!film.classList.contains('on')) return;
+    film.classList.add('loading'); clearTimeout(filmStall);
+    // au démarrage on laisse 3,5 s au réseau, ensuite 1,5 s d'arrêt suffisent pour passer à la version plus légère
+    filmStall = setTimeout(() => {
+      if (!film.classList.contains('loading') || filmTier >= 2 || !film.classList.contains('on')) return;
+      filmFloor = filmTier + 1; setFilmSrc(filmFloor, filmVid.currentTime); filmPlay();
+    }, filmPlayed ? 1500 : 3500);
+  });
+  filmVid.addEventListener('playing', () => { filmPlayed = true; clearTimeout(filmStall); film.classList.remove('loading'); });
   $('#diFilm').addEventListener('click', openFilm);
   $('#filmClose').addEventListener('click', closeFilm);
   filmVid.addEventListener('ended', closeFilm);
-  filmVid.addEventListener('click', () => { filmWake(); filmVid.paused ? filmVid.play() : filmVid.pause(); });
+  filmVid.addEventListener('click', () => { filmWake(); filmVid.paused ? filmPlay() : filmVid.pause(); });
   film.addEventListener('pointermove', filmWake);
   // casque VR (Quest, Pico…) ou téléphone : plein écran, en paysage si possible
   $('#filmVR').addEventListener('click', async () => {
