@@ -1232,7 +1232,7 @@
   const PROMO_GROUP = { salon: 'salon', repas: 'repas', cuisine: 'cuisine', entree: 'hall', ch1: 'chambres', ch2: 'chambres', ch3: 'chambres', mezz: 'salon', sdb: 'sdb', hall: 'hall', accueil: 'hall', asc: 'hall', sport: 'sport', sauna: 'sdb' };
   function buildBar(r) {
     const n = state.floor;
-    $('#rbFloor').textContent = state.tour === 'apt' ? `Étage ${n} · Appartement ${aptNo(n, state.apt)}` : `SKY 180 · ${r.sub}`;
+    $('#rbFloor').textContent = state.tour === 'apt' ? `Étage ${n} · ${aptTitle(n, state.apt)}` : `SKY 180 · ${r.sub}`;
     $('#rbRoom').textContent = r.name;
     $('#rbBack').textContent = state.tour === 'apt' ? 'Retour à la maquette' : 'Retour à la tour';
     const chips = $('#rbChips'); chips.innerHTML = '';
