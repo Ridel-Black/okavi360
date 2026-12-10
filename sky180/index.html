@@ -20,7 +20,7 @@
 <link rel="preload" href="assets/fonts/Gambarino-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Switzer-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
-<link rel="stylesheet" href="style.css?v=o12101000">
+<link rel="stylesheet" href="style.css?v=o12101100">
 </head>
 <body>
 <div id="app" data-view="tower" data-mode="night" data-side="a" data-clean="1">
@@ -153,7 +153,7 @@
   <!-- La porte de l'appartement (film 3D) -->
   <div id="door" aria-hidden="true">
     <div class="door-stage" id="doorStage">
-      <video id="doorFilm" muted playsinline preload="auto"></video>
+      <video id="doorFilm" muted playsinline preload="auto" poster="assets/door_stop.jpg"></video>
       <span id="doorNum" class="door-num"></span>
     </div>
     <!-- le passage du seuil : clip rendu qui finit sur la vue de départ de la marche -->
@@ -205,11 +205,11 @@
   document.body.appendChild(d);
 })();
 </script>
-<script src="assets/dots.js?v=o12101000"></script>
-<script src="assets/spin.js?v=o12101000"></script>
-<script src="assets/clips.js?v=o12101000"></script>
-<script src="assets/nodes/nodes.js?v=o12101000"></script>
-<script src="walk3d.js?v=o12101000"></script>
-<script src="app.js?v=o12101000"></script>
+<script src="assets/dots.js?v=o12101100"></script>
+<script src="assets/spin.js?v=o12101100"></script>
+<script src="assets/clips.js?v=o12101100"></script>
+<script src="assets/nodes/nodes.js?v=o12101100"></script>
+<script src="walk3d.js?v=o12101100"></script>
+<script src="app.js?v=o12101100"></script>
 </body>
 </html>

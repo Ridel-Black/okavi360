@@ -10,11 +10,14 @@
    Écrit en ancien JavaScript pour marcher sur tous les téléphones. */
 (function () {
   var base = '/okavi360/';
-  var p = decodeURIComponent(location.pathname || '').replace(/ /g, ' ');
+  var p = location.pathname || '';
+  try { p = decodeURIComponent(p); } catch (e) {} // séquence % abîmée : on garde le chemin brut
+  p = p.replace(/\u00a0/g, ' ');
   var hash = location.hash || '';
   var i = p.indexOf('#');
   if (i >= 0) { hash = hash || p.slice(i); p = p.slice(0, i); } // « %23appart-1204 » -> « #appart-1204 »
-  p = p.toLowerCase().replace(/[\s.,;:!?)\]>'"]+$/, '');
+  var tidy = function (x) { return x.toLowerCase().replace(/[\s.,;:!?)\]>'"]+$/, ''); };
+  p = tidy(p); hash = tidy(hash);
   var dest = null;
   if (p.indexOf(base + 'sky180') === 0) dest = base + 'sky180/';
   else if (p.replace(/\/+$/, '') === base.replace(/\/+$/, '') || p.indexOf(base + 'index') === 0) dest = base;

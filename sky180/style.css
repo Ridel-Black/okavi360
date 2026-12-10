@@ -427,8 +427,8 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
   .mode button { padding: 0 10px; }
   .nav .cta { padding: 0 14px; font-size: 9.5px; letter-spacing: .12em; }
   .snd svg { width: 16px; height: 16px; }
-  /* légende en une ligne sous l'en-tête, au-dessus du toit */
-  .legend { left: 0; right: 0; top: 114px; bottom: auto; flex-direction: row; justify-content: center; gap: 16px; font-size: 9px; }
+  /* légende à droite sous les boutons : ni sur le logo, ni sur la signature, ni sur le toit */
+  .legend { left: auto; right: 12px; top: calc(62px + env(safe-area-inset-top, 0px)); bottom: auto; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 9px; }
   /* filtre et rotation en bas, sous le socle */
   .filter, .filter.lg { left: 50%; right: auto; top: auto; bottom: 108px; transform: translateX(-50%); height: 36px; padding: 3px 3px 3px 12px; }
   .filter.lg button { height: 30px; }
@@ -458,7 +458,7 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
 .legend .lt.on em { color: #ffd9a3; }
 @keyframes glow { 50% { filter: drop-shadow(0 0 3px rgba(255,200,130,.8)) drop-shadow(0 0 8px rgba(255,170,90,.4)); } }
 @media (max-width: 760px) {
-  .legend { gap: 18px; }
+  .legend { gap: 4px; }
   .legend .lt svg { width: 18px; height: 18px; }
   .legend .lt em { font-size: 7.5px; }
   .legend .lt em b { font-size: 12px; }

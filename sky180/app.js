@@ -553,6 +553,16 @@
     const fr = frameRect();
     Object.assign(clip.style, { inset: 'auto', left: fr.x + 'px', top: fr.y + 'px', width: fr.w + 'px', height: fr.h + 'px', objectFit: 'fill' });
   }
+  // Connexion lente : signalée par le téléphone (économie de données, débit < 1,5 Mbit/s) ou mesurée sur l'image de l'étage
+  // (moins de 300 Ko/s). On garde alors le réseau pour les images (étage, porte, vues 360) et on saute les vidéos de la porte.
+  const NC = navigator.connection;
+  let slowNet = !!(NC && (NC.saveData || (NC.downlink && NC.downlink < 1.5)));
+  function measureNet(url) {
+    try {
+      const e = performance.getEntriesByName(new URL(url, location.href).href).pop();
+      if (e && e.encodedBodySize > 150000 && e.responseEnd > e.responseStart && e.encodedBodySize / (e.responseEnd - e.responseStart) < 300) slowNet = true;
+    } catch (e) {}
+  }
   const blobs = new Map();
   const warm = (src) => {
     if (!src || reduce) return null;
@@ -623,9 +633,24 @@
   const floorDot = (k) => (SPIN ? SPIN.dots[spinI]?.[k] : null) || DOTS.floor[k];
   const spinSrc = (i) => (i === 0 ? 'assets/floor.jpg' : `assets/spin/${String(i).padStart(2, '0')}.jpg`);
   const spinImgs = [];
+  // Images de la maquette qui tourne : les plus proches de la vue de départ d'abord, deux à la fois,
+  // et seulement tant qu'on regarde l'étage : dès qu'on va vers une porte, la connexion est laissée à la porte et à l'appartement.
+  let spinQ = null;
   function spinPreload() {
-    if (!SPIN || spinImgs.length) return;
-    for (let i = 0; i < SPIN.n; i++) { const im = new Image(); im.decoding = 'async'; im.src = spinSrc(i); spinImgs.push(im); }
+    if (!SPIN || spinQ) return;
+    const q = [];
+    for (let d = 1; d <= SPIN.n / 2; d++) { q.push(d); if (SPIN.n - d !== d) q.push(SPIN.n - d); }
+    spinQ = q.filter((i) => !spinImgs[i]);
+    const queue = spinQ;
+    const next = () => {
+      if (spinQ !== queue) return;
+      if (state.view !== 'floor' && state.view !== 'zoom') { spinQ = null; return; }
+      const i = queue.shift();
+      if (i == null) { spinQ = null; return; }
+      const im = new Image(); im.decoding = 'async'; spinImgs[i] = im;
+      im.onload = im.onerror = next; im.src = spinSrc(i);
+    };
+    next(); next();
   }
   function spinShow(i) {
     if (!SPIN) return;
@@ -887,8 +912,9 @@
     const ch = APTS[k];
     state.busy = true; state.apt = k; RLIST = roomsFor(typeOf(state.floor, k));
     const imgReady = loaded(AP.img, aptImgOf(state.floor));
-    RLIST.forEach((r) => { warm(CLIPS['r_' + r.id]?.src); preload(imgFor(r, 0)); });
-    warm(CLIPS.apt?.rev); warm(CLIPS.door?.src); loadPlate();
+    // pièces parcourues en marche 3D : leurs vues arrivent par la marche ; on ne précharge l'ancienne image que pour les autres
+    RLIST.forEach((r) => { if (!slowNet) warm(CLIPS['r_' + r.id]?.src); if (!(window.SkyWalk && window.SkyWalk.has(r.id))) preload(imgFor(r, 0)); });
+    if (!slowNet) { warm(CLIPS.apt?.rev); warm(CLIPS.door?.src); } loadPlate();
     panelOff(); dotsOff(FL);
     buildAptUI();
     const c = CLIPS.apt;
@@ -1313,7 +1339,7 @@
     cancelAnimationFrame(doorLoop);
     const step = () => {
       if (!door.classList.contains('on')) return;
-      const t = doorFilm.currentTime, p = plateTrack[Math.min(plateTrack.length - 1, Math.round(t * 24))];
+      const t = doorFilm.readyState >= 1 ? doorFilm.currentTime : DOOR_STOP, p = plateTrack[Math.min(plateTrack.length - 1, Math.round(t * 24))];
       if (p) {
         const w = doorStage.clientWidth;
         Object.assign(doorNum.style, { left: p[0] + '%', top: p[1] + '%', fontSize: (p[2] / 100) * w * 0.3 + 'px' });
@@ -1382,6 +1408,7 @@
     const src = CLIPS.doorin?.src;
     if (!src || reduce || !walk) return Promise.resolve(false);
     walk.warm?.('entree');   // la vue d'arrivée (et sa version fine) se télécharge pendant qu'on est devant la porte
+    if (slowNet && !doorInP) return Promise.resolve(false); // connexion lente : pas de vidéo de seuil, on entre en fondu
     return doorInP || (doorInP = (async () => {
       const url = await warm(src);
       if (doorIn.dataset.src !== url) {
@@ -1413,19 +1440,27 @@
       zoomed = wait(1000);
     }
     doorNum.textContent = num; $('#doorCapNum').textContent = num;
-    try { await loadDoorFilm(); } catch {}
+    // connexion lente : on n'attend pas la vidéo de la porte plus d'un instant ; la porte s'affiche avec l'image fixe
+    // (exactement l'image où la vidéo s'arrête), et la vidéo prend le relais sans bruit quand elle est arrivée
+    let filmOk = false;
+    loadPlate().then((p) => { if (p?.plate) plateTrack = p.plate; }); // le numéro sur la porte, sans attendre la vidéo
+    const filmP = slowNet && doorFilm.dataset.src == null ? new Promise(() => {}) : loadDoorFilm().then(() => { filmOk = true; }, () => {});
+    await Promise.race([filmP, wait(1200)]);
     await zoomed;
     layoutDoor();
     if (fromFloor) setTimeout(() => setT(FL.plane, floorRest()), 700);
     door.classList.add('on'); door.setAttribute('aria-hidden', 'false'); setView('door');
     plateTick();
-    if (!reduce && doorFilm.readyState >= 2) {
+    if (!reduce && filmOk && doorFilm.readyState >= 2) {
       doorFilm.currentTime = 0; $('#doorCaption').classList.add('on');
       try { await doorFilm.play(); } catch {}
       while (!doorFilm.paused && doorFilm.currentTime < DOOR_STOP - 0.02) await wait(16);
       doorFilm.pause();
       $('#doorCaption').classList.remove('on');
-    } else { try { doorFilm.currentTime = DOOR_STOP; } catch {} }
+    } else {
+      try { if (doorFilm.readyState >= 1) doorFilm.currentTime = DOOR_STOP; } catch {}
+      filmP.then(() => { if (door.classList.contains('on') && doorFilm.paused) try { doorFilm.currentTime = DOOR_STOP; } catch {} });
+    }
     infoOn();
     state.busy = false;
   }
@@ -1434,7 +1469,8 @@
   async function openDoor() {
     if (state.busy || doorBusy) return;
     state.busy = true; doorBusy = true;
-    const r = (walk && RLIST.find((x) => x.id === 'entree')) || RLIST[0], imgP = loadImg(imgFor(r, 0));
+    const r = (walk && RLIST.find((x) => x.id === 'entree')) || RLIST[0];
+    const imgP = walk && walk.has(r.id) && state.tour === 'apt' ? Promise.resolve(null) : loadImg(imgFor(r, 0)); // la marche 3D charge sa propre vue
     infoOff(); panelOff(); dotsOff(AP);
     const inReady = armDoorIn();
     let finished = false, pushing = false, entering = false;
@@ -1488,9 +1524,9 @@
       state.busy = false; doorBusy = false;
     };
     let ok = false;
-    if (CLIPS.door && !reduce) {
+    if (CLIPS.door && !reduce && !(slowNet && doorFilm.dataset.src == null)) {
       try {
-        await loadDoorFilm();
+        await Promise.race([loadDoorFilm(), wait(3000).then(() => { throw new Error('réseau lent'); })]);
         if (!door.classList.contains('on')) {
           doorNum.textContent = $('#doorCapNum').textContent = aptNo(state.floor, state.apt);
           layoutDoor(); door.classList.add('on'); door.setAttribute('aria-hidden', 'false');
@@ -1718,7 +1754,7 @@
   $('#towerNight').decode?.().then(start, start);
   addEventListener('load', () => setTimeout(() => {
     preload('assets/floor.jpg');
-    const b = SIDES.b; [pick(b.night), b.off].forEach(preload);
+    // façade opposée : plus de bouton pour tourner la tour (à remettre avec les vraies photos) -> on ne la télécharge plus
     if (!SMALL) { // grand écran : on passe en pleine définition sans à-coup, pour des zooms nets
       const a = SIDES[state.side];
       loadImg(a.night).then(() => {
@@ -1770,7 +1806,7 @@
     let drag = null;
     FL.layer.addEventListener('pointerdown', (e) => {
       if (state.view !== 'floor' || state.busy || e.button > 0) return;
-      drag = { x: e.clientX, i: spinI, id: e.pointerId }; spinDragged = false;
+      drag = { x: e.clientX, i: spinI, id: e.pointerId }; spinDragged = false; spinPreload();
     });
     addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -1795,8 +1831,11 @@
     const flReady = loadImg('assets/floor.jpg');
     armClip(CLIPS.floor?.src);
     Promise.race([flReady, wait(8000)]).then(() => {
-      setTimeout(() => { warm(CLIPS.floor?.rev); warm(CLIPS.door?.src); loadPlate(); }, 1500);
-      setTimeout(() => { warm(CLIPS.doorin?.src); preload('assets/apt.jpg'); }, 4500);
+      measureNet('assets/floor.jpg');
+      // dans l'ordre de la visite : la porte (image fixe), puis l'entrée de l'appartement en 360, puis les vidéos
+      loadImg('assets/door_stop.jpg').then(() => walk?.warm?.('entree'));
+      setTimeout(() => { if (!slowNet) { warm(CLIPS.floor?.rev); warm(CLIPS.door?.src); } loadPlate(); }, 1500);
+      setTimeout(() => { if (!slowNet) warm(CLIPS.doorin?.src); preload('assets/apt.jpg'); }, 4500);
     });
   }, { timeout: 2500 });
 })();
