@@ -105,6 +105,9 @@
   const isPortrait = () => innerWidth / innerHeight < 1;
   const coarse = matchMedia('(pointer: coarse)').matches;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // galerie « Photos du promoteur » ouverte : la photo 360 derrière ne tourne plus et ne se redessine plus
+  let promoOpen = false;
+  document.addEventListener('skypromo', (e) => { promoOpen = !!(e.detail && e.detail.open); });
   const setView = (v) => { state.view = v; app.dataset.view = v; syncHash(); syncCaps(); };
   // Capsule active du menu : Résidences, Club-house ou Espaces communs
   function syncCaps() {
@@ -1009,7 +1012,8 @@
     }
     const clamp = (v, m) => Math.max(-m, Math.min(m, v));
     function tick(now) {
-      if (state.view === 'room' || state.view === 'enter-room') {
+      if (promoOpen) idle = now;
+      else if (state.view === 'room' || state.view === 'enter-room') {
         const L = limits();
         if (!drag && !walking) {
           ty += vel; vel *= 0.92;
@@ -1128,7 +1132,8 @@
       if (links.length) placeArrows();
     }
     function tick(now) {
-      if (live && (state.view === 'room' || state.view === 'enter-room')) {
+      if (promoOpen) idle = now;
+      else if (live && (state.view === 'room' || state.view === 'enter-room')) {
         if (!drag && !pinch) {
           ty += vy; tp += vp; vy *= 0.93; vp *= 0.9;
           if (now - idle > 3500) ty += 0.0009; // tourne doucement tout seul quand on ne touche plus
@@ -1224,7 +1229,7 @@
     // photo classique : plus de petits pas au sol, on change de pièce par le plan
     pano.open(img.src, [], null, img, opts);
   }
-  const PROMO_GROUP = { salon: 'salon', repas: 'repas', cuisine: 'cuisine', entree: 'hall', ch1: 'chambres', ch2: 'chambres', ch3: 'chambres', mezz: 'salon', sdb: 'sdb' };
+  const PROMO_GROUP = { salon: 'salon', repas: 'repas', cuisine: 'cuisine', entree: 'hall', ch1: 'chambres', ch2: 'chambres', ch3: 'chambres', mezz: 'salon', sdb: 'sdb', hall: 'hall', accueil: 'hall', asc: 'hall', sport: 'sport', sauna: 'sdb' };
   function buildBar(r) {
     const n = state.floor;
     $('#rbFloor').textContent = state.tour === 'apt' ? `Étage ${n} · Appartement ${aptNo(n, state.apt)}` : `SKY 180 · ${r.sub}`;

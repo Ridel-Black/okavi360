@@ -17,7 +17,10 @@
   const gl = cv.getContext('webgl', { antialias: true, alpha: false, premultipliedAlpha: false });
   if (!gl) return;
   // dérivées dans le shader : repérer les triangles étirés (bords des meubles, cadres de porte) pendant qu'on avance
-  const DER = !!gl.getExtension('OES_standard_derivatives');
+  // Certains GPU d'entrée de gamme (Mali-400/450…) n'ont pas la haute précision dans les pixels : on passe alors en
+  // précision moyenne, sans les calculs fins de dérivées (ils deviendraient du bruit). La visite marche quand même.
+  const HP = (() => { try { const f = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT); return !!(f && f.precision > 0); } catch (e) { return true; } })();
+  const DER = HP && !!gl.getExtension('OES_standard_derivatives');
   // Netteté selon l'appareil : tout le monde reçoit d'abord la 360 en 4K (légère) ; une fois arrivé sur un point,
   // la vue où l'on se trouve est remplacée par une version plus fine si l'appareil peut la tenir :
   // 8K sur ordinateur, 6K sur téléphone récent. Les appareils modestes restent en 4K (aucun risque de plantage).
@@ -30,26 +33,28 @@
 
   // ---------- shaders
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(o)); return o; };
-  const prog = (vs, fs) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); return p; };
+  const prog = (vs, fs) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(p)); return null; } return p; };
   // la couleur de chaque point vient de SA direction vue depuis le centre de prise de vue : exact au repos,
   // et projection correcte pendant le déplacement
   const PM = prog(
     'attribute vec3 pos;uniform mat4 vp;varying vec3 wp;void main(){wp=pos;gl_Position=vp*vec4(pos,1.);}',
     (DER ? '#extension GL_OES_standard_derivatives : enable\n' : '') +
-    `precision highp float;varying vec3 wp;uniform vec3 ctr;uniform sampler2D tex;uniform float alpha;uniform float lift;uniform float cut;
-     void main(){vec3 r=wp-ctr;float dl=length(r);vec3 d=r/dl;` +
+    `precision ${HP ? 'highp' : 'mediump'} float;varying vec3 wp;uniform vec3 ctr;uniform sampler2D tex;uniform float alpha;uniform float lift;uniform float cut;uniform vec3 eye;uniform vec2 mgk;
+     void main(){vec3 r=wp-ctr;float dl=length(r);vec3 d=r/dl;float a=alpha;` +
     // un triangle « étiré » change beaucoup de distance pour un tout petit changement de direction vu du point de prise de vue :
     // c'est le raccord entre un objet et le fond. Vu d'ailleurs, il fait une traînée : on le retire, l'autre vue le remplace.
-    (DER ? `if(cut>.5){float rd=length(vec2(dFdx(dl),dFdy(dl)))/dl;float ad=length(vec2(length(dFdx(d)),length(dFdy(d))));if(rd>ad*16.)discard;}` : '') +
+    (DER ? `if(cut>.5){float rd=length(vec2(dFdx(dl),dFdy(dl)))/dl;float ad=length(vec2(length(dFdx(d)),length(dFdy(d))));if(rd>ad*16.)discard;
+      vec3 de=normalize(wp-eye);float mg=length(vec2(length(dFdx(de)),length(dFdy(de))))/max(ad,1e-6);a*=1.-smoothstep(mgk.x,mgk.y,mg);if(a<.004)discard;}` : '') +
     `float u=atan(d.x,d.y)/6.2831853+.5;float v=.5-asin(clamp(d.z,-1.,1.))/3.1415927;
-     vec3 c=texture2D(tex,vec2(u,v)).rgb;gl_FragColor=vec4(c*lift,alpha);}`);
+     vec3 c=texture2D(tex,vec2(u,v)).rgb;gl_FragColor=vec4(c*lift,a);}`);
   const PD = prog(
     'attribute vec2 q;uniform mat4 vp;uniform vec3 c;uniform float r;varying vec2 l;void main(){l=q;gl_Position=vp*vec4(c+vec3(q*r,0.),1.);}',
     `precision mediump float;varying vec2 l;uniform float a;uniform float fill;
      void main(){float d=length(l);if(d>1.)discard;float ring=smoothstep(.74,.8,d)*(1.-smoothstep(.93,1.,d));
      float al=max(ring,fill*(1.-smoothstep(.7,.8,d)));gl_FragColor=vec4(1.,1.,1.,al*a);}`);
+  if (!PM || !PD) return;   // shaders refusés par ce téléphone : la visite garde la photo 360 simple (pas d'écran noir)
   const L = (p, n) => gl.getUniformLocation(p, n);
-  const U = { vp: L(PM, 'vp'), ctr: L(PM, 'ctr'), tex: L(PM, 'tex'), alpha: L(PM, 'alpha'), lift: L(PM, 'lift'), cut: L(PM, 'cut'), dvp: L(PD, 'vp'), dc: L(PD, 'c'), dr: L(PD, 'r'), da: L(PD, 'a'), dfill: L(PD, 'fill') };
+  const U = { vp: L(PM, 'vp'), ctr: L(PM, 'ctr'), tex: L(PM, 'tex'), alpha: L(PM, 'alpha'), lift: L(PM, 'lift'), cut: L(PM, 'cut'), eye: L(PM, 'eye'), mgk: L(PM, 'mgk'), dvp: L(PD, 'vp'), dc: L(PD, 'c'), dr: L(PD, 'r'), da: L(PD, 'a'), dfill: L(PD, 'fill') };
   const aPos = gl.getAttribLocation(PM, 'pos'), aQ = gl.getAttribLocation(PD, 'q');
 
   // ---------- grille sphérique (indices communs à tous les points)
@@ -184,8 +189,9 @@
   }
 
   // ---------- dessin
-  function drawNode(n, alpha, M, lift = 1, cut = 0) {
+  function drawNode(n, alpha, M, lift = 1, cut = 0, E = pos) {
     gl.useProgram(PM);
+    gl.uniform3fv(U.eye, E); gl.uniform2f(U.mgk, MG0, MG1);
     gl.uniformMatrix4fv(U.vp, false, M); gl.uniform3fv(U.ctr, n.p); gl.uniform1i(U.tex, 0); gl.uniform1f(U.lift, lift); gl.uniform1f(U.cut, cut);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hd?.n === n ? hd.tex : n.tex);
     gl.bindBuffer(gl.ARRAY_BUFFER, n.vbo); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
@@ -211,7 +217,22 @@
   // optique (zoom), qui ne déforme rien. Le zoom de chaque vue est réglé pour que le fond de la pièce, devant,
   // garde exactement la même taille dans les deux photos pendant le fondu.
   const SEG_A = 0.35;
+  // Fondu COURT (45 → 55 % du passage) : les deux photos ne sont vues du même endroit qu'à peu près ; plus le fondu
+  // dure, plus on voit d'images doubles (deux miroirs, deux tableaux). Un dixième du passage suffit à l'œil.
+  // Et pendant le passage, un point de la photo « tiré » plus de MG0 fois (mur vu de biais, marche d'escalier)
+  // s'efface progressivement jusqu'à MG1 : c'est l'autre photo, en dessous, qui le montre.
+  const MG0 = 2.0, MG1 = 3.2;
   let SEG_ON = true;
+  // Le fondu suit la distance : 45 → 55 % du passage sur un téléphone fluide. Sur un téléphone qui affiche peu d'images
+  // par seconde (ou un passage très court), la fenêtre s'élargit juste assez pour montrer au moins 3 images du fondu,
+  // au lieu d'un changement sec. (Un fondu plus long en TEMPS à distance fixe ferait réapparaître les images doubles.)
+  let mixK = null, mixE = 0, mixW = 0.05;
+  function mixAt(key, e) {
+    if (!SEG_ON) return smooth(0.3, 0.7, e);
+    if (key === mixK) { const de = e - mixE; if (de > 0 && de < 0.5) mixW += (Math.min(0.15, Math.max(0.05, 1.5 * de)) - mixW) * 0.3; }
+    mixK = key; mixE = e;
+    return smooth(0.5 - mixW, 0.5 + mixW, e);
+  }
   let seg = null; // { a, b, lt, L, dv:[x,y,z], DC }
   function setSeg(a, b, lt) {
     if (!seg || seg.a !== a || seg.b !== b) {
@@ -239,23 +260,23 @@
     const mn = Math.min(1, Math.max(0.35, (D - Lf + (1 - lt) * Lf * SEG_A) / R)); // vue d'arrivée : on dézoome
     const tf2 = Math.tan((fov * D2R) / 2);
     const fc = (2 * Math.atan(tf2 / mc)) / D2R, fn = Math.min(150, (2 * Math.atan(tf2 / mn)) / D2R);
-    return { Mc: viewProj(pc, fc), Mn: viewProj(pn, fn) };
+    return { Mc: viewProj(pc, fc), Mn: viewProj(pn, fn), ec: pc, en: pn };
   }
   let hover = null; // { hit:[x,y,z], target:node }
   const FLOORZ = 0.025;
   function draw() {
     if (!cur?.tex) return;
     const M = viewProj();
-    const C = seg && nxt && SEG_ON ? segCams() : { Mc: M, Mn: M };
+    const C = seg && nxt && SEG_ON ? segCams() : { Mc: M, Mn: M, ec: pos, en: pos };
     gl.viewport(0, 0, cv.width, cv.height);
     gl.clearColor(0.05, 0.04, 0.035, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     if (nxt?.tex && DER) {
       // 1) fond complet : la vue d'arrivée, c'est elle qui voit ce que les meubles cachaient au départ
-      drawNode(nxt, 1, C.Mn);
+      drawNode(nxt, 1, C.Mn, 1, 0, C.en);
       // 2) la vue de départ sans ses parties étirées (raccords meuble/fond), 3) l'arrivée qui se fond par-dessus
-      gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(cur, 1, C.Mc, 1, 1);
-      if (mix > 0) { gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, C.Mn, 1, 1); }
+      gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(cur, 1, C.Mc, 1, 1, C.ec);
+      if (mix > 0) { gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, C.Mn, 1, 1, C.en); }
     } else if (nxt?.tex && mix > 0) {
       drawNode(cur, 1, C.Mc); gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, C.Mn);
     } else {
@@ -343,7 +364,7 @@
           const ms = now - t0, t = Math.min(1, ms / mv.T), e = dist > 0.05 ? mv.at(ms) / dist : t;
           pos = from.map((v, k) => v + (to[k] - v) * e);
           setSeg(cur, n, e);
-          mix = SEG_ON ? smooth(0.4, 0.6, e) : smooth(0.3, 0.7, e);
+          mix = mixAt(n, e);
           if (ms > mv.T - 900) tf = baseFov();   // l'angle se rouvre pendant l'atterrissage
           dirty = true;
           if (t < 1) requestAnimationFrame(step); else res();
@@ -523,7 +544,7 @@
         nxt = b;
         pos = a.p.map((v, k) => v + (b.p[k] - v) * lt);
         setSeg(a, b, lt);
-        mix = SEG_ON ? smooth(0.4, 0.6, lt) : smooth(0.3, 0.7, lt);
+        mix = mixAt(b, lt);
         // regarder où l'on va : un point 1,6 m plus loin sur le chemin (comme le film FPV)
         const la = pointAt(sDist + 1.6);
         if (endYaw != null && Ltot - sDist < 1.3) ty = near(endYaw * D2R);   // en arrivant : on pivote vers le meilleur plan de la pièce
@@ -556,7 +577,7 @@
     set onArrive(f) { onArrive = f; },
     get live() { return live; }, get node() { return cur; },
     // contrôle : figer le passage vers le point voisin « id » à la fraction t (0 → 1)
-    async _peek(id, t) { const n = nodes.find((m) => m.id === id); await load(n); const a = cur; busy = true; nxt = n; pos = a.p.map((v, k) => v + (n.p[k] - v) * t); setSeg(a, n, t); mix = SEG_ON ? smooth(0.4, 0.6, t) : smooth(0.3, 0.7, t); dirty = true; },
+    async _peek(id, t) { const n = nodes.find((m) => m.id === id); await load(n); const a = cur; busy = true; nxt = n; pos = a.p.map((v, k) => v + (n.p[k] - v) * t); setSeg(a, n, t); mix = SEG_ON ? smooth(0.45, 0.55, t) : smooth(0.3, 0.7, t); dirty = true; },
     set _segOn(v) { SEG_ON = !!v; dirty = true; },
     _release() { busy = false; nxt = null; mix = 0; seg = null; pos = [...cur.p]; dirty = true; },
     _ders: DER,

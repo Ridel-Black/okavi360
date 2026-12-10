@@ -646,7 +646,7 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
 .promo-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
 .promo-tile { position: relative; padding: 0; border: 1px solid rgba(239,203,178,.12); border-radius: 12px; overflow: hidden; background: #1a120d; aspect-ratio: 4 / 3; }
 .promo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s var(--ease-out); }
-.promo-tile:hover img { transform: scale(1.03); }
+@media (hover: hover) { .promo-tile:hover img { transform: scale(1.03); } }
 .promo-tile:focus-visible { outline: 2px solid var(--copper-hi); outline-offset: 2px; }
 .is-doc .promo-tile img { object-fit: contain; }
 .promo-pdf { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 10px 16px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--copper-hi); text-decoration: none; }
@@ -676,3 +676,20 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
   .promo-nav { display: none; }
   .promo-hint { top: auto; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); white-space: normal; text-align: center; width: 86%; }
 }
+
+/* galerie : fermée, elle ne capte aucun toucher (même pendant son fondu) ; encoche des iPhone en paysage ; erreur */
+.promo:not(.on), .promo:not(.on) * { pointer-events: none !important; }
+.promo-err { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 20px; border-radius: 999px; font-size: 12px; letter-spacing: .06em; color: var(--ink); opacity: 0; visibility: hidden; transition: opacity .2s; }
+.promo-err b { color: var(--copper-hi); font-weight: 600; margin-left: 6px; }
+.promo-err.on { opacity: 1; visibility: visible; }
+@supports (padding: max(0px)) {
+  .promo-top, .promo-tabs, .promo-grid { padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
+  .promo-view .promo-x { right: max(18px, env(safe-area-inset-right, 0px)); }
+  .promo-nav.prev { left: max(18px, env(safe-area-inset-left, 0px)); } .promo-nav.next { right: max(18px, env(safe-area-inset-right, 0px)); }
+  @media (max-width: 760px) {
+    .promo-top, .promo-tabs, .promo-grid { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  }
+}
+/* à l'ouverture, la galerie et la visionneuse sont visibles tout de suite (fondu d'opacité seulement) : le focus clavier peut s'y poser */
+.promo.on { transition: opacity .35s ease, visibility 0s; }
+.promo-view.on { transition: opacity .25s ease, visibility 0s; }
