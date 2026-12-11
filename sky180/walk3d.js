@@ -532,7 +532,7 @@
     const n = nodeForRoom(roomId);
     if (!n) return;
     load(n).catch(() => {});
-    if (HDSUF && HDOK(n)) fetch(BASE + n.id + HDSUF + '.jpg').catch(() => {});
+    if (HDSUF && HDOK(n) && !window.SKY_SLOW) fetch(BASE + n.id + HDSUF + '.jpg').catch(() => {});   // réseau lent : la HD viendra dans la pièce
   }
   function stop() { live = false; cv.classList.remove('on'); hover = null; }
   // Chemin le plus court d'un point à l'autre en passant par les points reliés (Dijkstra sur les distances)
@@ -640,6 +640,8 @@
   }
   window.SkyWalk = {
     canvas: cv, open, stop, goRoom, has, warm, get tier() { return HDSUF || 'base'; },
+    // photo de la vue actuelle (fondu vers une pièce 360) : rendu et copie dans la même tâche, sinon l'image est vide
+    snap(ctx, w, h) { if (!live || !cur?.tex || lost) return false; dirty = true; draw(); ctx.drawImage(cv, 0, 0, w, h); return true; },
     set onArrive(f) { onArrive = f; },
     get live() { return live; }, get node() { return cur; },
     // contrôle : figer le passage vers le point voisin « id » à la fraction t (0 → 1)

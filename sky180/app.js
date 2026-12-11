@@ -560,6 +560,7 @@
   // (moins de 300 Ko/s). On garde alors le réseau pour les images (étage, porte, vues 360) et on saute les vidéos de la porte.
   const NC = navigator.connection;
   let slowNet = !!(NC && (NC.saveData || (NC.downlink && NC.downlink < 1.5)));
+  Object.defineProperty(window, 'SKY_SLOW', { get: () => slowNet });   // lu par walk3d.js (pas de préchargement HD)
   // (iPhone : pas de navigator.connection, et avant iOS 16.4 la taille reçue n'est pas donnée : on prend alors la taille connue)
   function measureNet(url, bytes = 0) {
     try {
@@ -569,11 +570,15 @@
     } catch (e) {}
   }
   const blobs = new Map();
+  const warmDone = new Set();
   const warm = (src) => {
     if (!src || reduce) return null;
-    if (!blobs.has(src)) blobs.set(src, fetch(src).then((r) => r.blob()).then((b) => URL.createObjectURL(b)).catch(() => src));
+    if (!blobs.has(src)) blobs.set(src, fetch(src).then((r) => r.blob()).then((b) => { warmDone.add(src); return URL.createObjectURL(b); }).catch(() => src));
     return blobs.get(src);
   };
+  // vidéo de passage pas encore téléchargée : on l'attend un court instant, sinon on passe par un fondu (jamais
+  // d'écran figé pendant qu'une vidéo se télécharge sur un réseau lent)
+  const clipUrl = async (src, ms = 1500) => (warmDone.has(src) ? warm(src) : Promise.race([warm(src), wait(ms).then(() => null)]));
   // iPhone : Safari peut ne jamais dire qu'une vidéo est prête, ou la mettre en pause (appli changée, mode économie
   // d'énergie). On n'attend donc jamais une vidéo indéfiniment : la visite continue sans elle.
   const canPlay = (v, ms = 6000) => new Promise((res, rej) => {
@@ -590,7 +595,7 @@
     placeClip();
     const ready = armed?.src === src ? await armed.p : false;
     armed = null;
-    if (!ready) clip.src = await warm(src);
+    if (!ready) { const u = await clipUrl(src); if (!u) return false; clip.src = u; }
     clip.playbackRate = rate; clip.defaultPlaybackRate = rate;
     try {
       if (!ready) await canPlay(clip);
@@ -726,7 +731,8 @@
       actions: [{ kind: 'ghost', text: 'Retour à la tour', go: back }, { kind: 'solid', text: 'Visite privée', href: waLink(`Bonjour, je souhaite visiter un appartement au ${n}e étage de SKY 180.`) }],
     });
     $('#cta').href = waLink(`Bonjour, je souhaite une visite privée de SKY 180 (étage ${n}).`);
-    spinPreload();
+    // images pour tourner la maquette : en avance seulement si le réseau est bon (sinon, au premier glissé du doigt)
+    setTimeout(() => { if (!slowNet && (state.view === 'floor' || state.view === 'zoom')) spinPreload(); }, 1200);
   }
 
   // Ouverture façon rideau (comme Solenne) : la tour s'écarte au niveau de l'étage choisi,
@@ -810,7 +816,7 @@
     placeClip();
     const ready = armed?.src === src ? await armed.p : false;
     armed = null;
-    if (!ready) clip.src = await warm(src);
+    if (!ready) { const u = await clipUrl(src); if (!u) return false; clip.src = u; }
     clip.playbackRate = rate; clip.defaultPlaybackRate = rate;
     try {
       if (!ready) await canPlay(clip);
@@ -843,7 +849,9 @@
 
   // Clic sur un étage (comme la démo Solenne) : l'étage s'allume, la caméra plonge dessus,
   // puis le film 3D fait s'envoler les étages du dessus et laisse le plateau de l'étage.
-  async function enterFloor(f, k = null) {
+  const deepLoad = document.createElement('div'); deepLoad.className = 'deep-load'; deepLoad.setAttribute('aria-hidden', 'true');
+  deepLoad.innerHTML = '<i></i>'; $('#app').appendChild(deepLoad);
+  async function enterFloor(f, k = null, direct = false) {
     if (state.busy) return;
     state.busy = true; state.floor = f.n;
     const ph = f.n === PH_FLOOR;
@@ -851,23 +859,31 @@
     spinI = 0;
     const imgReady = loaded(FL.img, 'assets/floor.jpg');
     const aptReady = ph ? loaded(AP.img, aptImgOf(f.n)) : Promise.resolve();
-    preload(aptImgOf(f.n)); warm(CLIPS.floor?.rev);
-    const clipReady = armClip(CLIPS.floor?.src);
+    if (!direct) warm(CLIPS.floor?.rev);   // lien direct : pas de vidéo de l'étage à télécharger maintenant
+    const clipReady = direct ? Promise.resolve(false) : armClip(CLIPS.floor?.src);
     const flDecoded = imgReady.then(() => FL.img.decode?.()).catch(() => {});
-    // 1) les lumières de l'étage s'allument, et la caméra commence déjà à s'approcher
-    f.el.classList.add('lit'); SFX.lightOn();
-    if (k) f.el.querySelector(`[data-k="${k}"]`)?.classList.add('hot');
-    await wait(reduce ? 0 : 420);
-    // la caméra plonge sur l'étage choisi (pas sur l'immeuble entier) : l'étage allumé remplit l'écran
-    // un seul mouvement continu (plongée + léger élan final) : pas de reprise ni d'arrêt au milieu
-    const t = fitRect(floorCrop(f.n, SMALL ? 560 : 430), frameRect());
-    const zx = innerWidth / 2, zy = innerHeight / 2;
-    const t2 = { s: t.s * 1.08, tx: zx - (zx - t.tx) * 1.08, ty: zy - (zy - t.ty) * 1.08 };
-    setT(towerPlane, t2, reduce ? 0 : 2300, EASE_OPEN); currentTower = t;
-    await wait(reduce ? 0 : 1300);
-    await flDecoded;
+    if (direct && !ph) flDecoded.then(() => preload(aptImgOf(f.n))); else preload(aptImgOf(f.n)); // lien direct : l'étage passe d'abord
+    if (direct) {
+      // ouvert par un lien : l'étage apparaît directement en fondu (rond de chargement si le réseau traîne)
+      hide(towerLayer); deepLoad.classList.add('on');
+      await Promise.race([flDecoded, wait(20000)]);
+      deepLoad.classList.remove('on'); measureNet('assets/floor.jpg', 340000);
+    } else {
+      // 1) les lumières de l'étage s'allument, et la caméra commence déjà à s'approcher
+      f.el.classList.add('lit'); SFX.lightOn();
+      if (k) f.el.querySelector(`[data-k="${k}"]`)?.classList.add('hot');
+      await wait(reduce ? 0 : 420);
+      // la caméra plonge sur l'étage choisi (pas sur l'immeuble entier) : l'étage allumé remplit l'écran
+      // un seul mouvement continu (plongée + léger élan final) : pas de reprise ni d'arrêt au milieu
+      const t = fitRect(floorCrop(f.n, SMALL ? 560 : 430), frameRect());
+      const zx = innerWidth / 2, zy = innerHeight / 2;
+      const t2 = { s: t.s * 1.08, tx: zx - (zx - t.tx) * 1.08, ty: zy - (zy - t.ty) * 1.08 };
+      setT(towerPlane, t2, reduce ? 0 : 2300, EASE_OPEN); currentTower = t;
+      await wait(reduce ? 0 : 1300);
+      await flDecoded;
+    }
     // la vidéo est préchargée dès l'ouverture du site ; si le réseau est lent, on ne l'attend pas (fondu direct)
-    const clipOk = await Promise.race([clipReady, wait(150).then(() => false)]);
+    const clipOk = direct ? false : await Promise.race([clipReady, wait(150).then(() => false)]);
     if (ph) { state.apt = '01'; RLIST = roomsFor('P'); buildAptUI(); } else buildFloorUI(f.n);
     // 2) le film démarre en fondu pendant que la caméra finit sa course : les étages du dessus s'envolent
     const c = CLIPS.floor;
@@ -898,7 +914,7 @@
     }
     const rest = floorRest();
     setT(FL.plane, rest, reduce ? 0 : 900); syncDots(FL, rest);
-    setView('floor'); panelOn(); dotsOn(FL);
+    setView('floor'); if (!k) { panelOn(); dotsOn(FL); } // appartement déjà choisi : pas de fiche d'étage qui clignote
     state.busy = false;
     // choisi depuis le balcon : on continue directement vers l'appartement
     if (k) { await wait(reduce ? 0 : 650); atDoor(k); }
@@ -1204,7 +1220,9 @@
       idle = performance.now();
     });
     addEventListener('resize', () => { if (live) { size(); tf = baseFov(); } });
-    return { open, stop, setLinks, get view() { return { yaw: +(yaw / D).toFixed(1), pitch: +(pitch / D).toFixed(1), fov: +fov.toFixed(1) }; } };
+    // photo de l'image affichée (pour un fondu propre vers la pièce suivante) ; même tâche que le rendu, sinon vide
+    const snap = (ctx, w, h) => { if (!live) return false; draw(); ctx.drawImage(cv, 0, 0, w, h); return true; };
+    return { open, stop, setLinks, snap, get view() { return { yaw: +(yaw / D).toFixed(1), pitch: +(pitch / D).toFixed(1), fov: +fov.toFixed(1) }; } };
   })();
   window.__sky360 = sphere;
 
@@ -1251,6 +1269,15 @@
     pano.open(img.src, [], null, img, opts);
   }
   const PROMO_GROUP = { salon: 'salon', repas: 'repas', cuisine: 'cuisine', entree: 'hall', ch1: 'chambres', ch2: 'chambres', ch3: 'chambres', mezz: 'salon', sdb: 'sdb', hall: 'hall', accueil: 'hall', asc: 'hall', sport: 'sport', sauna: 'sdb' };
+  // fin d'une entrée dans l'appartement : si le visiteur a déjà avancé pendant l'animation, on affiche la pièce
+  // où il se trouve vraiment (jamais un nom de pièce qui ne correspond pas à l'image)
+  function liveRoom(r) {
+    if (!(walk?.live && state.tour === 'apt' && walk.node && walkable(r))) return r;
+    const id = walk.node.room === 'ch1' && r.id === 'ch2' ? 'ch2' : walk.node.room;
+    const x = RLIST.find((y) => y.id === id);
+    if (x && x !== r) { state.room = x; state.angle = 0; return x; }
+    return r;
+  }
   function buildBar(r) {
     const n = state.floor;
     $('#rbFloor').textContent = state.tour === 'apt' ? `Étage ${n} · ${aptTitle(n, state.apt)}` : `SKY 180 · ${r.sub}`;
@@ -1325,7 +1352,7 @@
       hide(AP.layer);
     }
     setT(AP.plane, dollRest());
-    buildBar(r); setView('room');
+    buildBar(r = liveRoom(r)); setView('room');
     state.busy = false;
   }
 
@@ -1339,13 +1366,37 @@
     }
     state.busy = true;
     const imgP = loadImg(imgFor(r, angle));
+    // fondu naturel : on garde une photo de la vue actuelle, elle s'avance un peu en s'effaçant pendant que la
+    // nouvelle pièce apparaît dessous (pas de voile sombre). Si la photo est impossible : ancien fondu.
+    const cover = reduce ? null : snapRoom();
     roomBar.classList.remove('on');
-    await flashOn(340);
+    if (!cover) await flashOn(340);
     const img = await imgP;
     state.room = r; state.angle = angle; syncCaps();
-    openPano(r, img); flashOff();
+    try { await Promise.race([Promise.resolve(openPano(r, img)), wait(6000)]); } catch {}
+    if (cover) {
+      cover.getBoundingClientRect();
+      cover.style.transition = 'opacity .6s ease .05s, transform 1s cubic-bezier(.2,.7,.2,1)';
+      cover.style.opacity = '0'; cover.style.transform = 'scale(1.12)';
+      setTimeout(() => cover.remove(), 1100);
+    } else flashOff();
     buildBar(r);
     state.busy = false;
+  }
+  function snapRoom() {
+    const W = roomLayer.clientWidth, H = roomLayer.clientHeight;
+    if (!W || !H) return null;
+    if (roomLayer.classList.contains('is3d') || roomLayer.classList.contains('is360')) {
+      const d = Math.min(2, devicePixelRatio || 1), c = document.createElement('canvas');
+      c.width = Math.round(W * d); c.height = Math.round(H * d); c.className = 'room-snap';
+      let ok = false;
+      try { ok = roomLayer.classList.contains('is3d') ? !!walk?.snap?.(c.getContext('2d'), c.width, c.height) : !!sphere?.snap(c.getContext('2d'), c.width, c.height); } catch { ok = false; }
+      if (!ok) return null;
+      roomLayer.appendChild(c); return c;
+    }
+    const p = $('#pano'); if (!p) return null;
+    const k = p.cloneNode(true); k.removeAttribute('id'); k.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+    k.className = 'room-snap'; roomLayer.appendChild(k); return k;
   }
 
   // ---------- la porte : film 3D, numéro sur la plaque, son, puis le salon ----------
@@ -1532,7 +1583,7 @@
   async function openDoor() {
     if (state.busy || doorBusy) return;
     state.busy = true; doorBusy = true;
-    const r = (walk && RLIST.find((x) => x.id === 'entree')) || RLIST[0];
+    let r = (walk && RLIST.find((x) => x.id === 'entree')) || RLIST[0];
     const imgP = walk && walk.has(r.id) && state.tour === 'apt' ? Promise.resolve(null) : loadImg(imgFor(r, 0)); // la marche 3D charge sa propre vue
     infoOff(); panelOff(); dotsOff(AP);
     const inReady = armDoorIn();
@@ -1553,7 +1604,7 @@
       doorFilm.pause(); door.className = ''; door.setAttribute('aria-hidden', 'true');
       Object.assign(doorFilm.style, { transition: '', transform: '', filter: '', transformOrigin: '' });
       $('#doorCaption').classList.remove('on'); doorNum.classList.remove('on');
-      buildBar(r); setView('room');
+      buildBar(r = liveRoom(r)); setView('room');
       state.busy = false; doorBusy = false;
     };
     // la porte s'ouvre : fondu vers le clip rendu (on franchit le seuil), qui se pose sur la vue de la marche
@@ -1589,7 +1640,7 @@
       doorFilm.pause(); doorIn.pause(); door.className = ''; door.style.transition = ''; door.setAttribute('aria-hidden', 'true');
       doorIn.style.transition = 'none'; doorIn.style.opacity = 0;
       Object.assign(doorFilm.style, { transition: '', transform: '', filter: '', transformOrigin: '' });
-      buildBar(r); setView('room');
+      buildBar(r = liveRoom(r)); setView('room');
       state.busy = false; doorBusy = false;
     };
     let ok = false;
@@ -1658,6 +1709,7 @@
     state.busy = true;
     if (state.view === 'room' && state.tour === 'com') {
       roomBar.classList.remove('on');
+      await towerReady();
       await flashOn(380);
       hide(roomLayer); walk?.stop(); state.tour = 'apt';
       currentTower = towerRest(); setT(towerPlane, currentTower); show(towerLayer);
@@ -1698,6 +1750,7 @@
     } else if (state.view === 'floor' || (state.view === 'apt' && state.floor === PH_FLOOR)) {
       const fromPH = state.view === 'apt';
       panelOff(); dotsOff(fromPH ? AP : FL);
+      await towerReady();
       if (fromPH) {
         // penthouse : la maquette s'efface sur le plateau de l'étage
         show(FL.layer); atFrame(FL);
@@ -1732,6 +1785,16 @@
     state.busy = false;
   }
 
+  // arrivé par un lien : la tour peut ne pas être encore téléchargée ; on l'attend (rond de chargement) avant de
+  // l'afficher, pour ne jamais montrer un ciel vide
+  async function towerReady() {
+    const tw = $('#towerNight');
+    if (tw.complete && tw.naturalWidth) return;
+    loadTower(); deepLoad.classList.add('on');
+    if (!(tw.complete && tw.naturalWidth)) await Promise.race([new Promise((r) => { tw.addEventListener('load', r, { once: true }); tw.addEventListener('error', r, { once: true }); }), wait(25000)]);
+    try { await Promise.race([tw.decode ? tw.decode() : null, wait(1200)]); } catch {}   // décodage plafonné : ne jamais rester bloqué
+    deepLoad.classList.remove('on');
+  }
   async function home() {
     while (state.view !== 'tower') {
       if (state.busy) { await wait(120); continue; }
@@ -1779,7 +1842,22 @@
     if (state.hover) showTag(state.hover, state.hoverK);
   }
   addEventListener('resize', relayout);
-  buildBands(); setOffImage(SIDES.a.off);
+  // Lien partagé (étage, appartement, lieu) : on va tout de suite à destination, sans attendre les grandes photos
+  // de la tour ; elles se chargent juste après l'arrivée, pendant que le client regarde (voir index.html).
+  const DEEP = !!window.SKY_DEEP;
+  let towerAsked = !DEEP, arrive = null;
+  const arrived = DEEP ? new Promise((r) => { arrive = r; }) : Promise.resolve();
+  function loadTower() {
+    if (towerAsked) return; towerAsked = true;
+    // d'abord la tour seule (le réseau lui est réservé), puis le paysage et la tour « éteinte »
+    const tw = $('#towerNight'), rest = () => {
+      const w = $('#wideNight'); if (!w.getAttribute('src')) { w.fetchPriority = 'low'; w.src = w.dataset.src; }
+      setOffImage(SIDES.a.off); arrive?.();
+    };
+    ['#towerNight', '#towerDay'].forEach((q) => { const i = $(q); if (!i.getAttribute('src')) { i.fetchPriority = 'high'; i.src = i.dataset.src; } });
+    if (tw.complete && tw.naturalWidth) rest(); else { tw.addEventListener('load', rest, { once: true }); tw.addEventListener('error', rest, { once: true }); }
+  }
+  buildBands(); if (!DEEP) setOffImage(SIDES.a.off);
   relayout();
   $('#cta').href = waLink('Bonjour, je souhaite une visite privée de SKY 180.');
 
@@ -1812,21 +1890,28 @@
   async function route() {
     const h = decodeURIComponent(location.hash.slice(1));
     let m;
-    if ((m = h.match(/^appart-(\d{1,2})(0[1-8])$/)) && +m[1] >= 1 && +m[1] <= FLOORS) { lightsOff(false); await enterFloor(floors[+m[1] - 1], m[2]); return true; }
-    if ((m = h.match(/^etage-(\d{1,2})$/)) && +m[1] >= 1 && +m[1] <= FLOORS) { lightsOff(false); await enterFloor(floors[+m[1] - 1]); return true; }
+    if ((m = h.match(/^appart-(\d{1,2})(0[1-8])$/)) && +m[1] >= 1 && +m[1] <= FLOORS) { lightsOff(false); await enterFloor(floors[+m[1] - 1], m[2], true); return true; }
+    if ((m = h.match(/^etage-(\d{1,2})$/)) && +m[1] >= 1 && +m[1] <= FLOORS) { lightsOff(false); await enterFloor(floors[+m[1] - 1], null, true); return true; }
     if ((m = h.match(/^lieu-(\w+)$/)) && COMMONS.some((r) => r.id === m[1])) { lightsOff(false); await openCommons(m[1]); return true; }
     return false;
   }
   const start = async () => {
     v0 = 'tower';
-    if (location.hash.length > 1) { reveal(false); if (await route()) return; }
-    syncHash();
+    if (location.hash.length > 1) {
+      reveal(false);
+      let ok = false;
+      try { ok = await route(); } catch {}
+      loadTower();
+      if (ok) return;
+    }
+    loadTower(); syncHash();
   };
-  $('#towerNight').decode?.().then(start, start);
+  const tw0 = $('#towerNight');
+  if (DEEP) start(); else (tw0.decode ? tw0.decode() : Promise.resolve()).then(start, start);
   addEventListener('load', () => setTimeout(() => {
     preload('assets/floor.jpg');
     // façade opposée : plus de bouton pour tourner la tour (à remettre avec les vraies photos) -> on ne la télécharge plus
-    if (!SMALL) { // grand écran : on passe en pleine définition sans à-coup, pour des zooms nets
+    if (!SMALL) arrived.then(() => { // grand écran : on passe en pleine définition sans à-coup, pour des zooms nets
       const a = SIDES[state.side];
       loadImg(a.night).then(() => {
         hiRes = true;
@@ -1843,7 +1928,7 @@
         const W8 = 'assets/wide_dusk_8k.jpg';
         return loadImg(W8).then((i) => { if (i.naturalWidth) $('#wideNight').src = W8; });
       });
-    }
+    });
   }, 1500));
   if (coarse) $('#hintText').textContent = 'Touchez un étage ou un balcon';
 
@@ -1900,7 +1985,7 @@
   idle(() => {
     // d'abord l'image de l'étage (légère, indispensable) ; les vidéos ensuite, pour ne pas lui prendre le réseau
     const flReady = loadImg('assets/floor.jpg');
-    armClip(CLIPS.floor?.src);
+    if (!DEEP) armClip(CLIPS.floor?.src);
     Promise.race([flReady, wait(8000)]).then(() => {
       measureNet('assets/floor.jpg', 340000);
       // dans l'ordre de la visite : la porte (image fixe), puis l'entrée de l'appartement en 360, puis les vidéos

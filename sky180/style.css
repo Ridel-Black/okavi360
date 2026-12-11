@@ -700,3 +700,11 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
 /* à l'ouverture, la galerie et la visionneuse sont visibles tout de suite (fondu d'opacité seulement) : le focus clavier peut s'y poser */
 .promo.on { transition: opacity .35s ease, visibility 0s; }
 .promo-view.on { transition: opacity .25s ease, visibility 0s; }
+
+/* lien partagé : rond de chargement discret pendant que l'étage arrive (seulement si le réseau traîne) */
+.deep-load { position: fixed; inset: 0; z-index: 21; display: grid; place-items: center; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
+.deep-load.on { opacity: 1; transition: opacity .4s ease .5s; }
+.deep-load i { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,.14); border-top-color: rgba(211,160,132,.95); animation: filmSpin .9s linear infinite; }
+#towerLayer img[data-src]:not([src]) { visibility: hidden; }
+/* fondu entre deux pièces : photo de la vue de départ, qui s'avance en s'effaçant */
+.room-snap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; transform-origin: 50% 50%; will-change: opacity, transform; }

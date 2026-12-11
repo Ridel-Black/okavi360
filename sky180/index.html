@@ -17,10 +17,11 @@
 <meta property="og:image:height" content="1080">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="assets/logo_icon.png">
+<script>window.SKY_DEEP = /^#(appart|etage|lieu)-/.test(location.hash);</script>
 <link rel="preload" href="assets/fonts/Gambarino-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Switzer-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
-<link rel="stylesheet" href="style.css?v=o12110100">
+<link rel="stylesheet" href="style.css?v=o12111500">
 </head>
 <body>
 <div id="app" data-view="tower" data-mode="night" data-side="a" data-clean="1">
@@ -29,10 +30,14 @@
   <section class="layer" id="towerLayer">
     <div class="sky-bg"></div>
     <div class="plane" id="towerPlane">
-      <img id="wideNight" src="assets/wide_dusk.jpg" alt="" draggable="false" aria-hidden="true">
+      <img id="wideNight" data-src="assets/wide_dusk.jpg" alt="" draggable="false" aria-hidden="true">
       <div id="towerSpin">
-        <img id="towerDay" class="tw" src="assets/tower_dusk_md.jpg" alt="" draggable="false">
-        <img id="towerNight" class="tw" src="assets/tower_dusk_md.jpg" alt="La tour SKY 180 au crépuscule" draggable="false">
+        <img id="towerDay" class="tw" data-src="assets/tower_dusk_md.jpg" alt="" draggable="false">
+        <img id="towerNight" class="tw" data-src="assets/tower_dusk_md.jpg" alt="La tour SKY 180 au crépuscule" draggable="false">
+        <script>
+          // lien partagé vers un étage ou un appartement : on y va tout de suite, la tour se charge après (voir app.js)
+          if (!window.SKY_DEEP) document.querySelectorAll('#towerLayer img[data-src]').forEach(function (i) { i.fetchPriority = i.id === 'wideNight' ? 'low' : 'high'; i.src = i.dataset.src; });
+        </script>
         <canvas id="lights" class="tw" aria-hidden="true"></canvas>
         <svg id="bands" viewBox="0 0 1607 2296" preserveAspectRatio="none" aria-label="Étages et balcons"></svg>
       </div>
@@ -205,13 +210,13 @@
   document.body.appendChild(d);
 })();
 </script>
-<script src="assets/dots.js?v=o12110100"></script>
-<script src="assets/spin.js?v=o12110100"></script>
-<script src="assets/clips.js?v=o12110100"></script>
-<script src="assets/nodes/nodes.js?v=o12110100"></script>
-<script src="assets/promo/promo.js?v=o12110100"></script>
-<script src="promo.js?v=o12110100"></script>
-<script src="walk3d.js?v=o12110100"></script>
-<script src="app.js?v=o12110100"></script>
+<script src="assets/dots.js?v=o12111500"></script>
+<script src="assets/spin.js?v=o12111500"></script>
+<script src="assets/clips.js?v=o12111500"></script>
+<script src="assets/nodes/nodes.js?v=o12111500"></script>
+<script src="assets/promo/promo.js?v=o12111500"></script>
+<script src="promo.js?v=o12111500"></script>
+<script src="walk3d.js?v=o12111500"></script>
+<script src="app.js?v=o12111500"></script>
 </body>
 </html>
