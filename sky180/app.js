@@ -546,6 +546,40 @@
   // ---------- rotation de la tour ----------
   // décodage d'image plafonné : certaines versions de Chrome ne terminent jamais img.decode() (image cachée, déjà en cache)
   // (createImageBitmap, lui, répond dès que l'image est décodée : on prend le premier des deux)
+  // Mode léger : appareil faible (peu de mémoire ou de cœurs), ou qui saccade vraiment pendant une animation.
+  // On garde tout (images, mouvements), on retire seulement les flous d'arrière-plan, très coûteux pour la carte graphique.
+  (() => {
+    const root = document.documentElement, lite = () => root.classList.add('lite');
+    if ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)) return lite();
+    if (!matchMedia('(pointer: coarse)').matches) return;   // ordinateur : on ne touche à rien
+    let last = 0, n = 0, slow = 0;
+    const tick = (t) => {
+      if (root.classList.contains('lite') || t > 120000) return;   // on observe les 2 premières minutes
+      const d = last ? t - last : 0; last = t;
+      if (d > 0 && d < 250 && !document.hidden) { n++; if (d > 40) slow++; }   // les pauses (onglet caché) ne comptent pas
+      if (n >= 90) { if (slow / n > 0.12) return lite(); n = 0; slow = 0; }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  })();
+  // Compteur de fluidité pour les vrais téléphones : ajouter ?diag à l'adresse (invisible sinon)
+  if (/[?&]diag\b/.test(location.search)) (() => {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:99999;font:11px/1.35 monospace;color:#fff;background:rgba(0,0,0,.72);padding:6px 8px;border-radius:8px;pointer-events:none;white-space:pre';
+    document.body.appendChild(box);
+    let gpu = '?'; try { const g = document.createElement('canvas').getContext('webgl'); const e = g.getExtension('WEBGL_debug_renderer_info'); gpu = e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); } catch {}
+    let last = 0, fr = 0, worst = 0, t0 = 0, jank = 0, total = 0;
+    const tick = (t) => {
+      if (last) { const d = t - last; fr++; total++; if (d > worst) worst = d; if (d > 50) jank++; }
+      last = t; if (!t0) t0 = t;
+      if (t - t0 >= 1000) {
+        box.textContent = `${Math.round(fr * 1000 / (t - t0))} img/s  pire ${Math.round(worst)} ms\nsaccades ${jank}/${total}  vue ${document.querySelector('#app')?.dataset.view}\n${document.documentElement.classList.contains('lite') ? 'mode léger' : 'mode normal'}  mém ${navigator.deviceMemory ?? '?'} Go  cœurs ${navigator.hardwareConcurrency ?? '?'}  écran x${devicePixelRatio}\n${String(gpu).slice(0, 48)}`;
+        fr = 0; worst = 0; t0 = t;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  })();
   const decodeSafe = (im, ms = 1500) => {
     if (!im || !im.decode) return Promise.resolve();
     const cib = window.createImageBitmap && im.complete && im.naturalWidth ? createImageBitmap(im).then((b) => b.close?.(), () => {}) : null;
