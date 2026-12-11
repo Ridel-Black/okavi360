@@ -1465,7 +1465,7 @@
   // ce qui permet à l'iPhone de le lancer sans condition.
   const filmLoad = document.createElement('div'); filmLoad.className = 'film-load'; filmLoad.setAttribute('aria-hidden', 'true');
   filmLoad.innerHTML = '<i></i><span>Chargement du film…</span>'; film.appendChild(filmLoad);
-  const filmSrcs = () => { const c = CLIPS.film; return [c.src, c.small || c.src, c.low || c.small || c.src]; };
+  const filmSrcs = () => { const c = CLIPS.film; return [c.src, c.small || c.src, c.low || c.small || c.src, c.tiny || c.low || c.small || c.src]; };
   let filmTier = 0, filmFloor = 0, filmPlayed = false, filmStall = 0;
   function setFilmSrc(tier, at = 0) {
     const s = filmSrcs()[tier]; filmTier = tier;
@@ -1475,11 +1475,17 @@
   const filmPlay = () => filmVid.play().catch(() => {});
   function openFilm() {
     const c = CLIPS.film; if (!c) return;
-    if (c.poster) filmVid.poster = c.poster;
-    const want = slowNet || navigator.connection?.saveData ? 2 : Math.min(screen.width, screen.height) < 700 ? 1 : 0;
+    // qualité de départ selon le débit connu (Chrome) ou l'écran (Safari/iPhone : débit inconnu) ; un téléphone n'a pas
+    // besoin de plus que 480p, et si le film cale il descend encore d'un cran tout seul
+    const dl = navigator.connection?.downlink, phone = Math.min(screen.width, screen.height) < 700;
+    const want = slowNet || navigator.connection?.saveData ? 3 : dl ? (phone ? (dl >= 1.4 ? 2 : 3) : dl >= 10 ? 0 : dl >= 2.5 ? 1 : 2) : (phone ? 2 : 1);
     filmPlayed = false; clearTimeout(filmStall);
     filmVid.muted = true; filmVid.preload = 'auto';
-    setFilmSrc(Math.max(want, filmFloor));
+    const tier = Math.max(want, filmFloor);
+    if (c.poster) filmVid.poster = tier >= 3 ? c.poster.replace('.jpg', '_360.jpg') : c.poster;   // image d'attente au poids du film
+    // réseau lent : le film prend tout le débit, la tour (pas encore utile) reprendra son téléchargement à la fermeture
+    if (tier >= 2) pauseTower();
+    setFilmSrc(tier);
     try { filmVid.currentTime = 0; } catch {}
     film.classList.add('on', 'loading'); film.setAttribute('aria-hidden', 'false'); filmWake();
     filmPlay();
@@ -1489,6 +1495,7 @@
     filmVid.pause(); clearTimeout(filmIdle); clearTimeout(filmStall); film.classList.remove('on', 'idle', 'loading'); film.setAttribute('aria-hidden', 'true');
     // on arrête le téléchargement : le réseau reste libre pour la visite
     filmVid.removeAttribute('src'); filmVid.dataset.src = ''; filmVid.load();
+    resumeTower();
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     return true;
   }
@@ -1497,7 +1504,7 @@
     film.classList.add('loading'); clearTimeout(filmStall);
     // au démarrage on laisse 3,5 s au réseau, ensuite 1,5 s d'arrêt suffisent pour passer à la version plus légère
     filmStall = setTimeout(() => {
-      if (!film.classList.contains('loading') || filmTier >= 2 || !film.classList.contains('on')) return;
+      if (!film.classList.contains('loading') || filmTier >= 3 || !film.classList.contains('on')) return;
       filmFloor = filmTier + 1; setFilmSrc(filmFloor, filmVid.currentTime); filmPlay();
     }, filmPlayed ? 1500 : 3500);
   });
@@ -1790,7 +1797,7 @@
   async function towerReady() {
     const tw = $('#towerNight');
     if (tw.complete && tw.naturalWidth) return;
-    loadTower(); deepLoad.classList.add('on');
+    loadTower(); resumeTower(); deepLoad.classList.add('on');
     if (!(tw.complete && tw.naturalWidth)) await Promise.race([new Promise((r) => { tw.addEventListener('load', r, { once: true }); tw.addEventListener('error', r, { once: true }); }), wait(25000)]);
     try { await Promise.race([tw.decode ? tw.decode() : null, wait(1200)]); } catch {}   // décodage plafonné : ne jamais rester bloqué
     deepLoad.classList.remove('on');
@@ -1851,11 +1858,22 @@
     if (towerAsked) return; towerAsked = true;
     // d'abord la tour seule (le réseau lui est réservé), puis le paysage et la tour « éteinte »
     const tw = $('#towerNight'), rest = () => {
+      if (!tw.getAttribute('src')) { tw.addEventListener('load', rest, { once: true }); return; }   // suspendue pendant le film
       const w = $('#wideNight'); if (!w.getAttribute('src')) { w.fetchPriority = 'low'; w.src = w.dataset.src; }
       setOffImage(SIDES.a.off); arrive?.();
     };
     ['#towerNight', '#towerDay'].forEach((q) => { const i = $(q); if (!i.getAttribute('src')) { i.fetchPriority = 'high'; i.src = i.dataset.src; } });
     if (tw.complete && tw.naturalWidth) rest(); else { tw.addEventListener('load', rest, { once: true }); tw.addEventListener('error', rest, { once: true }); }
+  }
+  // images de la tour encore en route : on peut les suspendre (film en réseau lent) puis les reprendre
+  let towerPaused = false;
+  function pauseTower() {
+    if (!towerAsked || state.view === 'tower') return;
+    document.querySelectorAll('#towerLayer img[data-src]').forEach((i) => { if (i.getAttribute('src') && !i.complete) { i.removeAttribute('src'); towerPaused = true; } });
+  }
+  function resumeTower() {
+    if (!towerPaused) return; towerPaused = false;
+    document.querySelectorAll('#towerLayer img[data-src]').forEach((i) => { if (!i.getAttribute('src')) { i.fetchPriority = i.id === 'wideNight' ? 'low' : 'high'; i.src = i.dataset.src; } });
   }
   buildBands(); if (!DEEP) setOffImage(SIDES.a.off);
   relayout();

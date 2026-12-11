@@ -8,5 +8,5 @@ window.SKY_CLIPS = {
   floor: { src: 'assets/clips/floor.mp4', rev: 'assets/clips/floor_rev.mp4', rate: 1 },
   door: { src: 'assets/clips/door.mp4', plate: 'assets/door_plate.json' },
   doorin: { src: 'assets/clips/doorin.mp4' },
-  film: { src: 'assets/film/fpv.mp4?v=1211', small: 'assets/film/fpv_720.mp4?v=1211', low: 'assets/film/fpv_480.mp4?v=1211', poster: 'assets/film/fpv_poster.jpg' },
+  film: { src: 'assets/film/fpv.mp4?v=1211', small: 'assets/film/fpv_720.mp4?v=1211', low: 'assets/film/fpv_480.mp4?v=1211', tiny: 'assets/film/fpv_360.mp4?v=1211', poster: 'assets/film/fpv_poster.jpg' },
 };
