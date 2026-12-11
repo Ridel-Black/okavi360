@@ -293,6 +293,42 @@
     for (const d of [FL, AP]) { d.plane.style.width = IW + 'px'; d.plane.style.height = IH + 'px'; }
   };
 
+  // Maquettes (étage, appartement) affichées dans un canvas : une seule image en mémoire graphique, remplacée d'un coup.
+  // Une <img> de 2560 px agrandie et masquée oblige Chrome Android à la redessiner en carreaux ; quand l'image change
+  // (rotation de la maquette) il n'y arrive pas à temps et laisse des carrés noirs qui clignotent. L'image reste nette :
+  // le canvas garde la pleine définition (2560 × 1440) ; le fondu des bords est fait une fois pour toutes.
+  const dollMask = (() => {
+    const m = document.createElement('canvas'); m.width = 640; m.height = 360;
+    const c = m.getContext('2d'); c.setTransform(1, 0, 0, 360 / 640, 0, 0);
+    const g = c.createRadialGradient(320, 320, 0, 320, 320, 0.74 * 640);
+    g.addColorStop(0, '#000'); g.addColorStop(0.72, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 640, 640); return m;
+  })();
+  for (const d of [FL, AP]) {
+    const cv = document.createElement('canvas'); cv.className = 'doll-cv'; cv.width = IW; cv.height = IH;
+    cv.setAttribute('aria-hidden', 'true'); d.img.before(cv); d.img.classList.add('doll-src');
+    const ctx = cv.getContext('2d');
+    let job = 0, painted = '', busy = null;
+    const paint = () => {
+      const im = d.img, src = im.currentSrc || im.src;
+      if (!im.complete || !im.naturalWidth) return Promise.resolve();
+      if (src === painted) return busy || Promise.resolve();
+      const my = ++job;
+      busy = (async () => {
+        let bmp = null;
+        try { if (window.createImageBitmap) bmp = await createImageBitmap(im); } catch {}
+        if (my !== job) { bmp?.close?.(); return; }
+        ctx.globalCompositeOperation = 'copy'; ctx.drawImage(bmp || im, 0, 0, IW, IH); bmp?.close?.();
+        ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(dollMask, 0, 0, IW, IH);
+        ctx.globalCompositeOperation = 'source-over'; painted = src;
+      })();
+      return busy;
+    };
+    d.img._paint = paint;
+    d.img.addEventListener('load', paint);
+    if (d.img.complete) paint();
+  }
+
   // ---------- bandes d'étage, balcons et lumières ----------
   const NS = 'http://www.w3.org/2000/svg';
   const poly = (pts) => {
@@ -508,7 +544,14 @@
   $('#ftEnter').addEventListener('click', () => state.hover && enterFloor(state.hover));
 
   // ---------- rotation de la tour ----------
-  const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => res(i)); i.onerror = () => res(i); i.src = src; });
+  // décodage d'image plafonné : certaines versions de Chrome ne terminent jamais img.decode() (image cachée, déjà en cache)
+  // (createImageBitmap, lui, répond dès que l'image est décodée : on prend le premier des deux)
+  const decodeSafe = (im, ms = 1500) => {
+    if (!im || !im.decode) return Promise.resolve();
+    const cib = window.createImageBitmap && im.complete && im.naturalWidth ? createImageBitmap(im).then((b) => b.close?.(), () => {}) : null;
+    return Promise.race([im.decode().catch(() => {}), cib, new Promise((r) => setTimeout(r, ms))].filter(Boolean));
+  };
+  const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => decodeSafe(i).then(() => res(i)); i.onerror = () => res(i); i.src = src; });
   function applySide(s) {
     state.side = s; app.dataset.side = s;
     const side = SIDES[s];
@@ -550,7 +593,7 @@
   const loaded = (img, src) => new Promise((res) => {
     if (img.getAttribute('src') === src && img.complete) return res();
     img.onload = () => res(); img.onerror = () => res(); img.src = src;
-  });
+  }).then(() => img._paint?.());   // maquette : prête seulement une fois dessinée dans son canvas
   const preload = (src) => { const i = new Image(); i.src = src; };
   function placeClip() {
     const fr = frameRect();
@@ -861,7 +904,7 @@
     const aptReady = ph ? loaded(AP.img, aptImgOf(f.n)) : Promise.resolve();
     if (!direct) warm(CLIPS.floor?.rev);   // lien direct : pas de vidéo de l'étage à télécharger maintenant
     const clipReady = direct ? Promise.resolve(false) : armClip(CLIPS.floor?.src);
-    const flDecoded = imgReady.then(() => FL.img.decode?.()).catch(() => {});
+    const flDecoded = imgReady.then(() => decodeSafe(FL.img)).catch(() => {});
     if (direct && !ph) flDecoded.then(() => preload(aptImgOf(f.n))); else preload(aptImgOf(f.n)); // lien direct : l'étage passe d'abord
     if (direct) {
       // ouvert par un lien : l'étage apparaît directement en fondu (rond de chargement si le réseau traîne)
@@ -1799,7 +1842,7 @@
     if (tw.complete && tw.naturalWidth) return;
     loadTower(); resumeTower(); deepLoad.classList.add('on');
     if (!(tw.complete && tw.naturalWidth)) await Promise.race([new Promise((r) => { tw.addEventListener('load', r, { once: true }); tw.addEventListener('error', r, { once: true }); }), wait(25000)]);
-    try { await Promise.race([tw.decode ? tw.decode() : null, wait(1200)]); } catch {}   // décodage plafonné : ne jamais rester bloqué
+    await decodeSafe(tw, 1200);   // décodage plafonné : ne jamais rester bloqué
     deepLoad.classList.remove('on');
   }
   async function home() {
@@ -1925,7 +1968,7 @@
     loadTower(); syncHash();
   };
   const tw0 = $('#towerNight');
-  if (DEEP) start(); else (tw0.decode ? tw0.decode() : Promise.resolve()).then(start, start);
+  if (DEEP) start(); else decodeSafe(tw0, 4000).then(start, start);
   addEventListener('load', () => setTimeout(() => {
     preload('assets/floor.jpg');
     // façade opposée : plus de bouton pour tourner la tour (à remettre avec les vraies photos) -> on ne la télécharge plus

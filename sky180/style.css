@@ -81,7 +81,8 @@ img { display: block; user-select: none; -webkit-user-drag: none; }
 /* maquettes : fond de la charte */
 .doll { background: radial-gradient(ellipse at 42% 50%, #261c17 0%, #1a130f 72%); }
 .doll::before { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; background: var(--pattern); background-size: 240px; opacity: .55; -webkit-mask-image: radial-gradient(ellipse at 42% 50%, transparent 30%, #000 85%); mask-image: radial-gradient(ellipse at 42% 50%, transparent 30%, #000 85%); }
-.doll .plane img { -webkit-mask-image: radial-gradient(ellipse 74% 74% at 50% 50%, #000 72%, transparent 100%); mask-image: radial-gradient(ellipse 74% 74% at 50% 50%, #000 72%, transparent 100%); }
+.doll .plane img.doll-src { position: absolute; left: 0; top: 0; visibility: hidden; }   /* l'image est montrée par le canvas */
+.doll-cv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
 #roomLayer { background: #0d0a08; }
 #roomLayer::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 34%; background: linear-gradient(transparent, rgba(14,10,8,.7)); pointer-events: none; }
 

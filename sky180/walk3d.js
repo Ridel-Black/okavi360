@@ -85,7 +85,7 @@
     const b = await (await fetch(url)).blob();
     if (typeof createImageBitmap !== 'function') { // vieux Safari : image classique
       const u = URL.createObjectURL(b), im = new Image(); im.src = u;
-      try { await (im.decode ? im.decode() : new Promise((r, j) => { im.onload = r; im.onerror = j; })); }
+      try { await (im.decode ? Promise.race([im.decode(), new Promise((r) => setTimeout(r, 2500))]) : new Promise((r, j) => { im.onload = r; im.onerror = j; })); }
       finally { URL.revokeObjectURL(u); } // l'image décodée reste utilisable, le fichier téléchargé est libéré
       return im;
     }

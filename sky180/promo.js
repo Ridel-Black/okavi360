@@ -121,7 +121,7 @@
     const hi = new Image(); hi.decoding = 'async'; hi.fetchPriority = 'high'; hi.src = src(f.k, true);
     const slow = setTimeout(() => { if (my === token && fullK === f.k) spin.classList.add('on'); }, 220);
     const done = () => { clearTimeout(slow); if (fullK === f.k) fullK = null; if (my === token) spin.classList.remove('on'); };
-    (hi.decode ? hi.decode() : new Promise((r, j) => { hi.onload = r; hi.onerror = j; })).then(() => {
+    (hi.decode ? Promise.race([hi.decode(), new Promise((r) => setTimeout(r, 4000))]) : new Promise((r, j) => { hi.onload = r; hi.onerror = j; })).then(() => {
       done(); if (my === token && flat[cur] === f) { img.src = hi.src; img.dataset.full = f.k; }
     }, done);
   }
@@ -213,7 +213,7 @@
     if (dir) { img.style.transition = 'transform 160ms ease-in, opacity 160ms ease-in'; img.style.transform = `translate3d(${dir < 0 ? 60 : -60}px,0,0)`; img.style.opacity = '0'; }
     else { img.style.transition = 'none'; img.style.opacity = '0'; }
     let ok = true;
-    try { await (next.decode ? next.decode() : new Promise((r, j) => { next.onload = r; next.onerror = j; })); } catch (e) { ok = next.complete && next.naturalWidth > 0; }
+    try { await (next.decode ? Promise.race([next.decode(), new Promise((r) => setTimeout(r, 2500))]) : new Promise((r, j) => { next.onload = r; next.onerror = j; })); } catch (e) { ok = next.complete && next.naturalWidth > 0; }
     clearTimeout(slow);
     if (my !== token) return;
     spin.classList.remove('on'); loading = false;
