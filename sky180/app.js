@@ -812,7 +812,7 @@
     setTimeout(() => { if (!slowNet && (state.view === 'floor' || state.view === 'zoom')) spinPreload(); }, 1200);
   }
 
-  // Ouverture façon rideau (comme Solenne) : la tour s'écarte au niveau de l'étage choisi,
+  // Ouverture façon rideau (effet Okavi 360) : la tour s'écarte au niveau de l'étage choisi,
   // la moitié haute monte, la moitié basse descend, et le rendu apparaît entre les deux.
   const EASE_OPEN = 'cubic-bezier(0.7, 0, 0.2, 1)';
   function towerHalves(f) {
@@ -924,7 +924,7 @@
     hide(FL.layer); AP.layer.style.transition = '';
   }
 
-  // Clic sur un étage (comme la démo Solenne) : l'étage s'allume, la caméra plonge dessus,
+  // Clic sur un étage (effet Okavi 360) : l'étage s'allume, la caméra plonge dessus,
   // puis le film 3D fait s'envoler les étages du dessus et laisse le plateau de l'étage.
   const deepLoad = document.createElement('div'); deepLoad.className = 'deep-load'; deepLoad.setAttribute('aria-hidden', 'true');
   deepLoad.innerHTML = '<i></i>'; $('#app').appendChild(deepLoad);

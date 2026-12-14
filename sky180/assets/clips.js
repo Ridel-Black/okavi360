@@ -1,5 +1,5 @@
 // Films 3D (Blender).
-// floor : clic sur un étage, les étages du dessus s'envolent (comme la démo Solenne) ; floor_rev : le retour.
+// floor : clic sur un étage, les étages du dessus s'envolent (effet Okavi 360) ; floor_rev : le retour.
 // doorin : on franchit le seuil (vraie scène 3D) et l'image s'arrête exactement sur la vue de départ de la marche.
 // film : le film drone FPV (1080p sur ordinateur, 720p sur téléphone, 480p si la connexion est lente ; le lecteur
 // descend tout seul d'une qualité si la vidéo s'arrête pour charger).
