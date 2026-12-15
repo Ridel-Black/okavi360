@@ -75,8 +75,26 @@
     { id: 'sdb', name: 'Salle de bain', sub: '3,08 × 1,83 m', img: ['r34', 'r37'], go: [['ch1', 50]], pano: P360 + 'sdb.jpg',
       links: [{ to: 'ch1', yaw: -150 }, { to: 'salon', yaw: -174 }] },
   ];
+  // Appartement 104 (modèle de tous les « 04 ») : 14 pièces rendues d'après le plan, passages = angles dans l'image 360.
+  const P104 = 'assets/pano104/';
+  const ROOMS104 = [
+    { id: 'a_salon', name: 'Salon', sub: 'Séjour · 8,62 × 4,24 m', img: ['r15', 'r14'], go: [], pano: P104 + 'salon.jpg', links: [{ to: 'a_repas', yaw: 170 }, { to: 'a_entree', yaw: -151 }, { to: 'a_cuisine', yaw: 136 }, { to: 'a_couloir', yaw: 84 }, { to: 'a_balcon', yaw: -1 }] },
+    { id: 'a_repas', name: 'Salle à manger', sub: 'Ouverte sur le séjour', img: ['r12', 'r13'], go: [], pano: P104 + 'repas.jpg', links: [{ to: 'a_salon', yaw: -10 }, { to: 'a_cuisine', yaw: 82 }, { to: 'a_entree', yaw: -102 }] },
+    { id: 'a_entree', name: 'Entrée', sub: 'Hall de l’appartement', img: [], go: [], pano: P104 + 'entree.jpg', links: [{ to: 'a_salon', yaw: 29 }, { to: 'a_repas', yaw: 78 }, { to: 'a_couloir', yaw: 50 }] },
+    { id: 'a_cuisine', name: 'Cuisine', sub: '3,04 × 3,04 m', img: ['r05'], go: [], pano: P104 + 'cuisine.jpg', links: [{ to: 'a_repas', yaw: -90 }, { to: 'a_bua', yaw: 123 }] },
+    { id: 'a_bua', name: 'Buanderie', sub: '1,63 × 2,36 m', img: [], go: [], pano: P104 + 'bua.jpg', links: [{ to: 'a_cuisine', yaw: -104 }] },
+    { id: 'a_couloir', name: 'Couloir', sub: 'Distribution des chambres', img: [], go: [], pano: P104 + 'couloir.jpg', links: [{ to: 'a_salon', yaw: -90 }, { to: 'a_ch2', yaw: -17 }, { to: 'a_pwd', yaw: -74 }, { to: 'a_rng', yaw: 116 }, { to: 'a_ch1', yaw: 90 }] },
+    { id: 'a_pwd', name: 'Toilettes invités', sub: '1,39 × 1,68 m', img: [], go: [], pano: P104 + 'pwd.jpg', links: [{ to: 'a_couloir', yaw: -156 }] },
+    { id: 'a_rng', name: 'Rangement', sub: '1,20 × 1,72 m', img: [], go: [], pano: P104 + 'rng.jpg', links: [{ to: 'a_couloir', yaw: -6 }] },
+    { id: 'a_tj', name: 'Salle d’eau', sub: 'Attenante à la chambre 2', img: [], go: [], pano: P104 + 'tj.jpg', links: [{ to: 'a_ch2', yaw: 51 }] },
+    { id: 'a_ch2', name: 'Chambre 2', sub: '3,97 × 3,80 m', img: ['r20', 'r16'], go: [], pano: P104 + 'ch2.jpg', links: [{ to: 'a_couloir', yaw: -175 }, { to: 'a_tj', yaw: -24 }, { to: 'a_balcon', yaw: 21 }] },
+    { id: 'a_ch1', name: 'Chambre principale', sub: '5,41 × 3,34 m · dressing', img: ['r07', 'r09'], go: [], pano: P104 + 'ch1.jpg', links: [{ to: 'a_couloir', yaw: -142 }, { to: 'a_dress', yaw: -160 }] },
+    { id: 'a_dress', name: 'Dressing', sub: '2,48 × 1,49 m', img: [], go: [], pano: P104 + 'dress.jpg', links: [{ to: 'a_ch1', yaw: 3 }, { to: 'a_sdbp', yaw: 88 }] },
+    { id: 'a_sdbp', name: 'Salle de bain parents', sub: '3,04 × 1,85 m', img: [], go: [], pano: P104 + 'sdbp.jpg', links: [{ to: 'a_dress', yaw: -65 }] },
+    { id: 'a_balcon', name: 'Balcon', sub: '2,83 × 10,22 m', img: [], go: [], pano: P104 + 'balcon.jpg', links: [{ to: 'a_salon', yaw: -110 }, { to: 'a_ch2', yaw: 126 }] },
+  ];
   // Pièces selon le type : 1 chambre sans chambre 2 ; 3 chambres avec la chambre de l'étage ; penthouse avec la mezzanine.
-  const roomsFor = (t) => ROOMS.filter((r) => (r.id === 'ch2' ? t !== 1 : r.id === 'ch3' ? (t === 3 || t === 'P') : r.id === 'mezz' ? t === 'P' : true));
+  const roomsFor = (t) => t !== 'P' ? ROOMS104 : ROOMS.filter((r) => (r.id === 'ch2' ? t !== 1 : r.id === 'ch3' ? (t === 3 || t === 'P') : r.id === 'mezz' ? t === 'P' : true));
   let RLIST = roomsFor(2);
   const COMMONS = [
     { id: 'hall', name: 'Hall d’entrée', sub: 'Rez-de-chaussée', img: ['r17'], go: [['accueil', 62]] },
@@ -1345,7 +1363,7 @@
     // photo classique : plus de petits pas au sol, on change de pièce par le plan
     pano.open(img.src, [], null, img, opts);
   }
-  const PROMO_GROUP = { salon: 'salon', repas: 'repas', cuisine: 'cuisine', entree: 'hall', ch1: 'chambres', ch2: 'chambres', ch3: 'chambres', mezz: 'salon', sdb: 'sdb', hall: 'hall', accueil: 'hall', asc: 'hall', sport: 'sport', sauna: 'sdb' };
+  const PROMO_GROUP = { a_salon: 'salon', a_repas: 'repas', a_cuisine: 'cuisine', a_entree: 'hall', a_ch1: 'chambres', a_ch2: 'chambres', a_sdbp: 'sdb', salon: 'salon', repas: 'repas', cuisine: 'cuisine', entree: 'hall', ch1: 'chambres', ch2: 'chambres', ch3: 'chambres', mezz: 'salon', sdb: 'sdb', hall: 'hall', accueil: 'hall', asc: 'hall', sport: 'sport', sauna: 'sdb' };
   // fin d'une entrée dans l'appartement : si le visiteur a déjà avancé pendant l'animation, on affiche la pièce
   // où il se trouve vraiment (jamais un nom de pièce qui ne correspond pas à l'image)
   function liveRoom(r) {
@@ -1667,7 +1685,7 @@
   async function openDoor() {
     if (state.busy || doorBusy) return;
     state.busy = true; doorBusy = true;
-    let r = (walk && RLIST.find((x) => x.id === 'entree')) || RLIST[0];
+    let r = (RLIST.find((x) => x.id === 'a_entree') || (walk && RLIST.find((x) => x.id === 'entree'))) || RLIST[0];
     const imgP = walk && walk.has(r.id) && state.tour === 'apt' ? Promise.resolve(null) : loadImg(imgFor(r, 0)); // la marche 3D charge sa propre vue
     infoOff(); panelOff(); dotsOff(AP);
     const inReady = armDoorIn();
