@@ -416,6 +416,7 @@
     // en marchant, on regarde devant soi (vers où l'on va), puis on se tourne vers le plus beau plan à l'arrivée
     { const q = way[Math.min(2, way.length - 1)]; if (Math.hypot(q[0] - from[0], q[1] - from[1]) > 0.3) ty = near(Math.atan2(q[0] - from[0], q[1] - from[1])); }
     if (opts.yaw != null) { ty = opts.yaw * D2R; }
+    if (opts.face) { ty = near(endYaw * D2R); turned = true; }   // pas d'entrée : le regard reste sur le séjour du début à la fin
     if (!isNear || reduce) {
       // trop loin ou derrière un mur : fondu rapide (comme Matterport)
       cv.style.transition = 'opacity .28s ease'; cv.style.opacity = 0; await new Promise((r) => setTimeout(r, 300));
@@ -702,6 +703,8 @@
           if (c[3] <= 0.05) continue; const x = R.left + (c[0] / c[3] + 1) / 2 * R.width, y = R.top + (1 - c[1] / c[3]) / 2 * R.height;
           if (x > 20 && x < R.width - 20 && y > 20 && y < R.height - 20) out.push({ id: n.id, x: Math.round(x), y: Math.round(y), d: +dd.toFixed(2) }); } }
       return out; },
+    // un pas dans la maison (après la porte : de l'entrée jusqu'à la salle à manger, face au séjour) ; rien si on bouge déjà
+    stepTo(id) { const n = nodes.find((m) => m.id === id); if (!n || busy || !cur || cur === n || !cur.nb.has(n.i)) return false; goNode(n, { face: true }); return true; },
     _walk(id) { const n = nodes.find((m) => m.id === id); return n && goNode(n); },
     _go(id, y = null) { const n = nodes.find((m) => m.id === id); if (!n) return; if (n === cur && y != null) { ty = yaw = y * D2R; dirty = true; return; } return cur ? jumpTo(n, y) : open(n.room); },
     get view() { return { yaw: +(yaw / D2R).toFixed(1), pitch: +(pitch / D2R).toFixed(1), fov: +fov.toFixed(1), node: cur?.id }; },

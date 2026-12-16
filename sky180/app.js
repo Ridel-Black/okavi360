@@ -1687,6 +1687,14 @@
     state.busy = false;
   }
 
+  // Juste après la porte : l'entrée du 104 donne sur la salle à manger, la vue y bute sur les chaises. On fait donc
+  // tout de suite quelques pas, comme un vrai visiteur, jusqu'à la salle à manger, face au séjour et à la baie
+  // (le plan de la maison) — si le visiteur n'a pas déjà bougé.
+  function stepInside() {
+    if (reduce || !window.SkyWalk?.stepTo) return;
+    setTimeout(() => { if (state.view === 'room' && SkyWalk.node?.id === 'a_entree') SkyWalk.stepTo('a_repas'); }, 450);
+  }
+
   // Ouvre la porte : depuis la carte devant la porte, ou depuis la maquette (le film part alors du début).
   async function openDoor() {
     if (state.busy || doorBusy) return;
@@ -1714,6 +1722,7 @@
       $('#doorCaption').classList.remove('on'); doorNum.classList.remove('on');
       buildBar(r = liveRoom(r)); setView('room');
       state.busy = false; doorBusy = false;
+      stepInside();
     };
     // la porte s'ouvre : fondu vers le clip rendu (on franchit le seuil), qui se pose sur la vue de la marche
     const goIn = async () => {
@@ -1750,6 +1759,7 @@
       Object.assign(doorFilm.style, { transition: '', transform: '', filter: '', transformOrigin: '' });
       buildBar(r = liveRoom(r)); setView('room');
       state.busy = false; doorBusy = false;
+      stepInside();
     };
     let ok = false;
     if (CLIPS.door && !reduce && !(slowNet && doorFilm.dataset.src == null)) {
