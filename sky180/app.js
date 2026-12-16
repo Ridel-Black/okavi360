@@ -80,7 +80,7 @@
   const ROOMS104 = [
     { id: 'a_salon', name: 'Salon', sub: 'Séjour · 8,62 × 4,24 m', img: ['r15', 'r14'], go: [], pano: P104 + 'salon.jpg', yaw0: 29, links: [{ to: 'a_repas', yaw: 170 }, { to: 'a_entree', yaw: -151 }, { to: 'a_cuisine', yaw: 136 }, { to: 'a_couloir', yaw: 84 }, { to: 'a_balcon', yaw: -1 }] },
     { id: 'a_repas', name: 'Salle à manger', sub: 'Ouverte sur le séjour', img: ['r12', 'r13'], go: [], pano: P104 + 'repas.jpg', yaw0: 10, links: [{ to: 'a_salon', yaw: -10 }, { to: 'a_cuisine', yaw: 82 }, { to: 'a_entree', yaw: -102 }] },
-    { id: 'a_entree', name: 'Entrée', sub: 'Hall de l’appartement', img: [], go: [], pano: P104 + 'entree.jpg', yaw0: 20, doorYaw: 20, links: [{ to: 'a_salon', yaw: 29 }, { to: 'a_repas', yaw: 78 }, { to: 'a_couloir', yaw: 50 }] },
+    { id: 'a_entree', name: 'Entrée', sub: 'Hall de l’appartement', img: [], go: [], pano: P104 + 'entree.jpg', yaw0: 12, doorYaw: 12, links: [{ to: 'a_salon', yaw: 29 }, { to: 'a_repas', yaw: 78 }, { to: 'a_couloir', yaw: 50 }] },
     { id: 'a_cuisine', name: 'Cuisine', sub: '3,04 × 3,04 m', img: ['r05'], go: [], pano: P104 + 'cuisine.jpg', yaw0: -100, links: [{ to: 'a_repas', yaw: -90 }, { to: 'a_bua', yaw: 123 }] },
     { id: 'a_bua', name: 'Buanderie', sub: '1,63 × 2,36 m', img: [], go: [], pano: P104 + 'bua.jpg', yaw0: -120, links: [{ to: 'a_cuisine', yaw: -104 }] },
     { id: 'a_couloir', name: 'Couloir', sub: 'Distribution des chambres', img: [], go: [], pano: P104 + 'couloir.jpg', yaw0: -95, links: [{ to: 'a_salon', yaw: -90 }, { to: 'a_ch2', yaw: -17 }, { to: 'a_pwd', yaw: -74 }, { to: 'a_rng', yaw: 116 }, { to: 'a_ch1', yaw: 90 }] },
@@ -1696,6 +1696,7 @@
   // tout de suite quelques pas, comme un vrai visiteur, jusqu'à la salle à manger, face au séjour et à la baie
   // (le plan de la maison) — si le visiteur n'a pas déjà bougé.
   function stepInside() {
+    return;   // 16/12 (Ridel) : on reste à la vraie entrée, regard sur le salon (plus de pas automatiques)
     if (reduce || !window.SkyWalk?.stepTo) return;
     setTimeout(() => { if (state.view === 'room' && SkyWalk.node?.id === 'a_entree') SkyWalk.stepTo('a_repas'); }, 450);
   }
