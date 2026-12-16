@@ -1037,7 +1037,7 @@
   async function enterApt(k) {
     if (state.busy) return;
     const ch = APTS[k];
-    state.busy = true; state.apt = k; RLIST = roomsFor(typeOf(state.floor, k));
+    state.busy = true; state.apt = k; RLIST = roomsFor(typeOf(state.floor, k)); try { filmBtn(); } catch {}
     const imgReady = loaded(AP.img, aptImgOf(state.floor));
     // pièces parcourues en marche 3D : leurs vues arrivent par la marche ; on ne précharge l'ancienne image que pour les autres
     RLIST.forEach((r) => { if (!slowNet) warm(CLIPS['r_' + r.id]?.src); if (!(window.SkyWalk && window.SkyWalk.has(r.id))) preload(imgFor(r, 0)); });
@@ -1552,7 +1552,10 @@
   // ---------- mode vidéo : le film drone FPV, plein cadre, avec le son ----------
   const film = $('#film'), filmVid = $('#filmVid');
   let filmIdle = 0;
-  if (CLIPS.film?.src) $('#diFilm').hidden = false;
+  // le film drone est propre à chaque appartement : le 104 a le sien (même scène 3D que la visite), le penthouse garde l'ancien
+  const filmClip = () => (RLIST.some((x) => x.id === 'a_entree') ? CLIPS.film104 : CLIPS.film);
+  const filmBtn = () => { $('#diFilm').hidden = !filmClip()?.src; };
+  filmBtn();
   const filmWake = () => { film.classList.remove('idle'); clearTimeout(filmIdle); filmIdle = setTimeout(() => film.classList.add('idle'), 2200); };
   // Comme sur les réseaux sociaux : on démarre tout de suite dans la qualité adaptée à la connexion, un rond de
   // chargement s'affiche si la vidéo attend le réseau, et si elle s'arrête plus d'un instant on passe tout seul à la
@@ -1560,7 +1563,7 @@
   // ce qui permet à l'iPhone de le lancer sans condition.
   const filmLoad = document.createElement('div'); filmLoad.className = 'film-load'; filmLoad.setAttribute('aria-hidden', 'true');
   filmLoad.innerHTML = '<i></i><span>Chargement du film…</span>'; film.appendChild(filmLoad);
-  const filmSrcs = () => { const c = CLIPS.film; return [c.src, c.small || c.src, c.low || c.small || c.src, c.tiny || c.low || c.small || c.src]; };
+  const filmSrcs = () => { const c = filmClip(); return [c.src, c.small || c.src, c.low || c.small || c.src, c.tiny || c.low || c.small || c.src]; };
   let filmTier = 0, filmFloor = 0, filmPlayed = false, filmStall = 0;
   function setFilmSrc(tier, at = 0) {
     const s = filmSrcs()[tier]; filmTier = tier;
@@ -1569,7 +1572,7 @@
   }
   const filmPlay = () => filmVid.play().catch(() => {});
   function openFilm() {
-    const c = CLIPS.film; if (!c) return;
+    const c = filmClip(); if (!c) return;
     // qualité de départ selon le débit connu (Chrome) ou l'écran (Safari/iPhone : débit inconnu) ; un téléphone n'a pas
     // besoin de plus que 480p, et si le film cale il descend encore d'un cran tout seul
     const dl = navigator.connection?.downlink, phone = Math.min(screen.width, screen.height) < 700;
