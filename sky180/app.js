@@ -80,7 +80,7 @@
   const ROOMS104 = [
     { id: 'a_salon', name: 'Salon', sub: 'Séjour · 8,62 × 4,24 m', img: ['r15', 'r14'], go: [], pano: P104 + 'salon.jpg', yaw0: 29, links: [{ to: 'a_repas', yaw: 170 }, { to: 'a_entree', yaw: -151 }, { to: 'a_cuisine', yaw: 136 }, { to: 'a_couloir', yaw: 84 }, { to: 'a_balcon', yaw: -1 }] },
     { id: 'a_repas', name: 'Salle à manger', sub: 'Ouverte sur le séjour', img: ['r12', 'r13'], go: [], pano: P104 + 'repas.jpg', yaw0: 65, links: [{ to: 'a_salon', yaw: -10 }, { to: 'a_cuisine', yaw: 82 }, { to: 'a_entree', yaw: -102 }] },
-    { id: 'a_entree', name: 'Entrée', sub: 'Hall de l’appartement', img: [], go: [], pano: P104 + 'entree.jpg', yaw0: 58, links: [{ to: 'a_salon', yaw: 29 }, { to: 'a_repas', yaw: 78 }, { to: 'a_couloir', yaw: 50 }] },
+    { id: 'a_entree', name: 'Entrée', sub: 'Hall de l’appartement', img: [], go: [], pano: P104 + 'entree.jpg', yaw0: 58, doorYaw: 20, links: [{ to: 'a_salon', yaw: 29 }, { to: 'a_repas', yaw: 78 }, { to: 'a_couloir', yaw: 50 }] },
     { id: 'a_cuisine', name: 'Cuisine', sub: '3,04 × 3,04 m', img: ['r05'], go: [], pano: P104 + 'cuisine.jpg', yaw0: -55, links: [{ to: 'a_repas', yaw: -90 }, { to: 'a_bua', yaw: 123 }] },
     { id: 'a_bua', name: 'Buanderie', sub: '1,63 × 2,36 m', img: [], go: [], pano: P104 + 'bua.jpg', yaw0: 100, links: [{ to: 'a_cuisine', yaw: -104 }] },
     { id: 'a_couloir', name: 'Couloir', sub: 'Distribution des chambres', img: [], go: [], pano: P104 + 'couloir.jpg', yaw0: -95, links: [{ to: 'a_salon', yaw: -90 }, { to: 'a_ch2', yaw: -17 }, { to: 'a_pwd', yaw: -74 }, { to: 'a_rng', yaw: 116 }, { to: 'a_ch1', yaw: 90 }] },
@@ -1020,7 +1020,7 @@
     const n = state.floor, k = state.apt, T = TYPES[typeOf(n, k)], av = isAvail(n, k) || n === PH_FLOOR;
     AP.dots.innerHTML = '';
     const items = RLIST.map((r) => {
-      const dot = aptDots()[r.id] ? makeDot(AP, aptDots()[r.id], r.name, () => enterRoom(r)) : null;
+      const dot = aptDots()[r.id] ? makeDot(AP, aptDots()[r.id], r.name, () => enterRoom(r), (DOTS.pt || []).includes(r.id) ? 'pt' : '') : null;
       return { label: r.name, dot, go: () => enterRoom(r) };
     });
     AP.dots.classList.remove('labels');
@@ -1618,10 +1618,13 @@
   // Le vrai passage de la porte : un clip rendu dans la scène 3D qui s'arrête EXACTEMENT sur la vue de départ
   // de la marche (même point, même regard, même cadre) : la marche prend le relais sans saut.
   const doorIn = $('#doorIn');
-  let doorInP = null;
+  let doorInP = null, doorInSrc = null;
+  // le 104 (presque tous les étages) a son propre clip de seuil ; l'ancien clip ne sert plus qu'au penthouse (démo)
+  const doorInClip = () => (RLIST.some((x) => x.id === 'a_entree') ? CLIPS.doorin104 : CLIPS.doorin);
   function armDoorIn() {
-    const src = CLIPS.doorin?.src;
+    const src = doorInClip()?.src;
     if (!src || reduce || !walk) return Promise.resolve(false);
+    if (doorInSrc !== src) { doorInP = null; doorInSrc = src; doorIn.dataset.src = ''; }
     walk.warm?.(RLIST.some((x) => x.id === 'a_entree') ? 'a_entree' : 'entree');   // la vue d'arrivée (et sa version fine) se télécharge pendant qu'on est devant la porte
     if (slowNet && !doorInP) return Promise.resolve(false); // connexion lente : pas de vidéo de seuil, on entre en fondu
     return doorInP || (doorInP = (async () => {
@@ -1700,7 +1703,7 @@
       if (finished) return; finished = true;
       const img = await imgP;
       state.room = r; state.angle = 0;
-      openPano(r, img, { yaw: 0, z: 1.0, walk: { yaw: 90 } }); show(roomLayer); hide(AP.layer); hide(FL.layer); setView('enter-room');
+      openPano(r, img, { yaw: 0, z: 1.0, walk: { yaw: r.doorYaw ?? 90 } }); show(roomLayer); hide(AP.layer); hide(FL.layer); setView('enter-room');
       door.classList.add('out');
       await wait(reduce ? 0 : 900);
       doorFilm.pause(); door.className = ''; door.setAttribute('aria-hidden', 'true');
@@ -1723,7 +1726,7 @@
       // la marche se prépare sous la porte, déjà au bon endroit et au bon cadre
       const img = await imgP;
       state.room = r; state.angle = 0;
-      const walkP = Promise.resolve(openPano(r, img, { yaw: 0, z: 1.0, walk: { yaw: 90, fov: clipFov() } }));
+      const walkP = Promise.resolve(openPano(r, img, { yaw: 0, z: 1.0, walk: { yaw: r.doorYaw ?? 90, fov: clipFov() } }));
       show(roomLayer); hide(AP.layer); hide(FL.layer); setView('enter-room');
       setTimeout(() => doorFilm.pause(), 450);
       const t1 = performance.now(), lim = ((doorIn.duration || 9) + 4) * 1000;
@@ -2109,7 +2112,7 @@
         walk?.warm?.(list.some((x) => x.id === 'a_entree') ? 'a_entree' : 'entree');
       });
       setTimeout(() => { if (!slowNet) { warm(CLIPS.floor?.rev); warm(CLIPS.door?.src); } loadPlate(); }, 1500);
-      setTimeout(() => { if (!slowNet) warm(CLIPS.doorin?.src); preload('assets/apt.jpg'); }, 4500);
+      setTimeout(() => { if (!slowNet) warm(doorInClip()?.src); preload('assets/apt.jpg'); }, 4500);
     });
   }, { timeout: 2500 });
 })();
