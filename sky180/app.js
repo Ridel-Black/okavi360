@@ -720,12 +720,13 @@
       if (it.dot) { b.addEventListener('pointerenter', () => it.dot.classList.add('hot')); b.addEventListener('pointerleave', () => it.dot.classList.remove('hot')); }
       rooms.appendChild(b);
     }
-    const act = $('#pActions'); act.innerHTML = '';
+    const act = $('#pActions'); act.innerHTML = ''; const top = $('#pTop'); top.innerHTML = '';
     for (const a of actions) {
       const b = document.createElement(a.href ? 'a' : 'button');
-      b.className = 'btn ' + a.kind; b.textContent = a.text;
+      b.className = 'btn ' + a.kind + (a.cls ? ' ' + a.cls : '');
+      if (a.icon) b.innerHTML = a.icon + '<span></span>', b.lastChild.textContent = a.text; else b.textContent = a.text;
       if (a.href) { b.href = a.href; b.target = '_blank'; b.rel = 'noopener'; } else { b.type = 'button'; b.addEventListener('click', a.go); }
-      act.appendChild(b);
+      (a.top ? top : act).appendChild(b);
     }
   }
   async function share() {
@@ -1029,7 +1030,10 @@
       status: { text: av ? 'Disponible' : 'Déjà réservé · visite du modèle', av },
       specs: [[T.beds, 'Chambres'], [T.baths, 'Salles d’eau'], [T.sf, T.sf === 'Sur demande' ? 'Surface' : 'm²']],
       price: 'Sur demande', copy: n === PH_FLOOR ? COPY_PH : COPY, items,
-      actions: [{ kind: 'ghost', text: 'Retour à l’étage', go: back }, { kind: 'solid', text: 'Ouvrir la porte', go: openDoor }],
+      actions: [
+        // le film drone en premier, sur chaque appartement (aussi en arrivant par la maquette ou par un lien direct)
+        ...(filmClip()?.src ? [{ kind: 'ghost', cls: 'di-film', top: true, text: 'Mode vidéo · vol en drone', icon: FILM_ICON, go: openFilm }] : []),
+        { kind: 'ghost', text: 'Retour à l’étage', go: back }, { kind: 'solid', text: 'Ouvrir la porte', go: openDoor }],
     });
     $('#cta').href = waLink(`Bonjour, je suis intéressé par : ${aptTitle(n, k)} (${T.name}) à SKY 180.`);
   }
@@ -1553,6 +1557,7 @@
   const film = $('#film'), filmVid = $('#filmVid');
   let filmIdle = 0;
   // le film drone est propre à chaque appartement : le 104 a le sien (même scène 3D que la visite), le penthouse garde l'ancien
+  const FILM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
   const filmClip = () => (RLIST.some((x) => x.id === 'a_entree') ? CLIPS.film104 : CLIPS.film);
   const filmBtn = () => { $('#diFilm').hidden = !filmClip()?.src; };
   filmBtn();
@@ -1645,7 +1650,7 @@
   async function atDoor(k) {
     if (state.busy) return;
     const ch = APTS[k];
-    state.busy = true; state.apt = k; RLIST = roomsFor(typeOf(state.floor, k));
+    state.busy = true; state.apt = k; RLIST = roomsFor(typeOf(state.floor, k)); try { filmBtn(); } catch {}
     const num = aptNo(state.floor, k);
     preload(imgFor(RLIST[0], 0)); SFX.load(DOOR_SND); SFX.load(CLICK_SND); armDoorIn();
     loaded(AP.img, aptImgOf(state.floor)).catch?.(() => {}); // la maquette doit être prête pour « Retour à la maquette »

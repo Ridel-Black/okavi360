@@ -246,7 +246,9 @@
   const SEG_A = 0.35;
   // …et jamais à plus de SEG_MAX mètres : entre deux pièces éloignées (4-5 m), 35 % faisait regarder une photo à presque
   // 2 m de son point de prise de vue, et les meubles se déchiraient en dents de scie. Le reste est fait par le zoom.
-  const SEG_MAX = 0.4;
+  // 16/12 : même 40 cm suffisaient encore à déchirer le lustre, la télé et le sol (Ridel). Chaque photo n'est donc
+  // plus JAMAIS regardée hors de son point de prise : l'avancée est 100 % zoom optique + fondu court.
+  const SEG_MAX = 0;
   // Fondu COURT (45 → 55 % du passage) : les deux photos ne sont vues du même endroit qu'à peu près ; plus le fondu
   // dure, plus on voit d'images doubles (deux miroirs, deux tableaux). Un dixième du passage suffit à l'œil.
   // Et pendant le passage, un point de la photo « tiré » plus de MG0 fois (mur vu de biais, marche d'escalier)
@@ -315,7 +317,12 @@
       gl.disable(gl.DEPTH_TEST);
       return;
     }
-    if (nxt?.tex && DER) {
+    if (nxt?.tex && SEG_ON && SEG_MAX === 0) {
+      // chaque photo depuis son propre point (zoom optique) : rien à découper, la photo de départ reste entière
+      // (découper ses bords laissait voir l'autre photo, mal alignée, à travers : lustre, tringles, télé « déchirés »)
+      drawNode(cur, 1, C.Mc, 1, 0, C.ec);
+      if (mix > 0) { gl.clear(gl.DEPTH_BUFFER_BIT); drawNode(nxt, mix, C.Mn, 1, 0, C.en); }
+    } else if (nxt?.tex && DER) {
       // 1) fond complet : la vue d'arrivée, c'est elle qui voit ce que les meubles cachaient au départ
       drawNode(nxt, 1, C.Mn, 1, 0, C.en);
       // 2) la vue de départ sans ses parties étirées (raccords meuble/fond), 3) l'arrivée qui se fond par-dessus

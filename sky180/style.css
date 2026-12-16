@@ -219,7 +219,10 @@ img { display: block; user-select: none; -webkit-user-drag: none; }
 .p-rooms button small { margin-left: 6px; color: var(--ink-faint); font-size: 10.5px; }
 .p-rooms button::after { content: "→"; margin-left: auto; color: var(--ink-faint); transition: transform .2s ease, color .2s ease; }
 .p-rooms button:hover::after { transform: translateX(4px); color: var(--copper-hi); }
-.p-actions { display: flex; gap: 10px; }
+.p-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.p-top { display: flex; }
+.p-top:empty { display: none; }
+.p-top .di-film { flex: 1 1 100%; margin: 2px 0 14px; }
 .btn { flex: 1; min-height: 46px; padding: 12px 18px; border-radius: 999px; font-size: 10.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; display: inline-grid; place-items: center; text-align: center; transition: background .25s ease, border-color .25s ease, color .25s ease, transform .2s ease; }
 .btn:active { transform: scale(.98); }
 .btn.solid { background: linear-gradient(180deg, var(--copper-hi), var(--copper)); color: #22160f; box-shadow: 0 8px 22px rgba(211,160,132,.28); }
