@@ -186,7 +186,7 @@
 
   // ---------- caméra
   let pos = [0, 0, 1.5], yaw = 0, pitch = -4 * D2R, fov = 75, ty = 0, tp = pitch, tf = 75, vy = 0, vp = 0;
-  let cur = null, nxt = null, mix = 0, busy = false, live = false, dirty = true, onArrive = null, walking = false, yw = 0, settleUntil = 0;
+  let wantRoom = null, cur = null, nxt = null, mix = 0, busy = false, live = false, dirty = true, onArrive = null, walking = false, yw = 0, settleUntil = 0;
   const baseFov = () => (innerHeight > innerWidth ? 95 : 75);
   function basis() {
     const cp = Math.cos(pitch), f = [Math.sin(yaw) * cp, Math.cos(yaw) * cp, Math.sin(pitch)];
@@ -298,7 +298,7 @@
     return { Mc: viewProj(pc, fc), Mn: viewProj(pn, fn), ec: pc, en: pn };
   }
   let hover = null; // { hit:[x,y,z], target:node }
-  const FLOORZ = 0.025;
+  const FLOORZ = 0.012;
   function draw() {
     if (!cur?.tex || lost) return;
     const M = viewProj();
@@ -338,11 +338,11 @@
           if (cur.dm) { const v = [sp[0] - cur.x, sp[1] - cur.y, FLOORZ - cur.z], dl = Math.hypot(...v); if (dl > 0.3 && depthAt(cur, v[0] / dl, v[1] / dl, v[2] / dl) < dl - 0.3) continue; }
           const nx = tr[t + 1] || null, pv = tr[t - 1] || [cur.x, cur.y];
           const hx = nx ? nx[0] - sp[0] : sp[0] - pv[0], hy = nx ? nx[1] - sp[1] : sp[1] - pv[1], last = t === tr.length - 1;
-          drawDisc([sp[0], sp[1], FLOORZ], (on ? 0.38 : 0.30) * (last ? 1.1 : 0.9), on ? 1 : Math.max(0.88, 1 - dist * 0.02), 0, M, Math.atan2(hy, hx) - Math.PI / 2);
+          drawDisc([sp[0], sp[1], FLOORZ], (on ? 0.19 : 0.15) * (last ? 1.1 : 0.9), on ? 0.72 : 0.4, 0, M, Math.atan2(hy, hx) - Math.PI / 2);
         }
       }
       // le cercle qui suit la souris, couché sur le sol
-      if (hover?.hit) drawDisc(hover.hit, 0.28, hover.target ? 0.95 : 0.45, hover.target ? 0.16 : 0.05, M);
+      if (hover?.hit) drawDisc(hover.hit, 0.16, hover.target ? 0.95 : 0.45, hover.target ? 0.16 : 0.05, M);
     }
   }
 
@@ -361,7 +361,11 @@
     for (const k of cur.nb) {
       const n = nodes[k];
       if (hit) {
-        let s = 1e9; for (const q of trail(cur, n)) s = Math.min(s, Math.hypot(q[0] - hit[0], q[1] - hit[1]));
+        const tr = trail(cur, n); let s = 1e9; for (const q of tr) s = Math.min(s, Math.hypot(q[0] - hit[0], q[1] - hit[1]));
+        // on peut aussi toucher le sol plus loin, dans la direction du passage (les pas proches sont parfois sous les boutons)
+        const e = tr[tr.length - 1], ex = e[0] - pos[0], ey = e[1] - pos[1], el = Math.hypot(ex, ey) || 1;
+        const al = ((hit[0] - pos[0]) * ex + (hit[1] - pos[1]) * ey) / el, pp = Math.abs((hit[0] - pos[0]) * ey - (hit[1] - pos[1]) * ex) / el;
+        if (al > 0.6 && al < Math.max(el + 3, 5) && pp < 0.45 + 0.12 * al) s = Math.min(s, 0.2 + pp * 0.5);
         if (s < 1.4 && s < best) { best = s; target = n; }
       } else {
         const tr = trail(cur, n), sp = tr[tr.length - 1], w = [sp[0] - pos[0], sp[1] - pos[1], FLOORZ - pos[2]], l = Math.hypot(...w);
@@ -378,7 +382,7 @@
   // La vitesse monte et descend en courbe douce (smoothstep) : pas de pic de vitesse au milieu, rien ne « part vite ».
   // Renvoie { T (ms), at(ms) → distance parcourue (m) }.
   function fpvMove(L, single = false) {
-    let V = Math.max(1.0, Math.min(1.9, 0.85 + L * 0.13)) * (single ? 0.92 : 1);   // m/s : calme sur un pas, plus d'élan dans les longs passages (film FPV : 0,5 à 2,8 m/s)
+    let V = Math.max(0.8, Math.min(1.3, 0.75 + L * 0.1)) * (single ? 0.95 : 1);   // m/s : pas de marche naturel (Ridel 16/12)   // m/s : calme sur un pas, plus d'élan dans les longs passages (film FPV : 0,5 à 2,8 m/s)
     let ta = 0.75, td = 0.95;                                                      // s : mise en route, ralenti d'arrivée
     if (L < V * (ta + td) / 2) { const k = Math.sqrt(L / (V * (ta + td) / 2)); V *= k; ta *= Math.max(k, 0.8); td *= Math.max(k, 0.8); }
     const ramp = (V * (ta + td)) / 2, Tc = Math.max(0, (L - ramp) / V), T = ta + Tc + td;
@@ -397,13 +401,22 @@
     if (!n || n === cur || busy) return;
     // Points de transition FIXES partout (toucher au sol compris) : une photo n'est jamais regardée ailleurs que depuis
     // son point de prise, donc rien ne peut se déchirer. (L'ancien passage « en marchant » ci-dessous n'est plus utilisé.)
-    if (cur) return jumpTo(n, opts.yaw ?? null);
+    // toucher un pas vert (point voisin) : on MARCHE vraiment dans la maison, en suivant les pas au sol (comme la démo).
+    // boutons de pièce / points lointains : passage fluide en fondu (jumpTo).
+    if (cur && !cur.nb.has(n.i)) return jumpTo(n, opts.yaw ?? null);
     busy = true; hover = null; cv.classList.add('moving');
     try { await load(n); } catch { busy = false; cv.classList.remove('moving'); return; }
-    const near = cur && (cur.nb.has(n.i) || Math.hypot(n.x - cur.x, n.y - cur.y) < 2.2);
-    const from = [...pos], to = [...n.p], dist = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const isNear = cur && (cur.nb.has(n.i) || Math.hypot(n.x - cur.x, n.y - cur.y) < 2.2);
+    const from = [...pos], to = [...n.p];
+    // chemin : les pas au sol (contournent les meubles), à hauteur des yeux, puis le point d'arrivée
+    const way = [from, ...(cur ? trail(cur, n) : []).map((q) => [q[0], q[1], from[2] + (to[2] - from[2]) * 0.5]), to];
+    const segL = []; let dist = 0; for (let k = 1; k < way.length; k++) { const l = Math.hypot(way[k][0] - way[k - 1][0], way[k][1] - way[k - 1][1], way[k][2] - way[k - 1][2]); segL.push(l); dist += l; }
+    const along = (d) => { for (let k = 0; k < segL.length; k++) { if (d <= segL[k] || k === segL.length - 1) { const f = segL[k] > 1e-6 ? Math.min(1, d / segL[k]) : 1; return way[k].map((v, j) => v + (way[k + 1][j] - v) * f); } d -= segL[k]; } return to; };
+    const endYaw = opts.yaw ?? bestYaw(n); let turned = false;
+    // en marchant, on regarde devant soi (vers où l'on va), puis on se tourne vers le plus beau plan à l'arrivée
+    { const q = way[Math.min(2, way.length - 1)]; if (Math.hypot(q[0] - from[0], q[1] - from[1]) > 0.3) ty = near(Math.atan2(q[0] - from[0], q[1] - from[1])); }
     if (opts.yaw != null) { ty = opts.yaw * D2R; }
-    if (!near || reduce) {
+    if (!isNear || reduce) {
       // trop loin ou derrière un mur : fondu rapide (comme Matterport)
       cv.style.transition = 'opacity .28s ease'; cv.style.opacity = 0; await new Promise((r) => setTimeout(r, 300));
       cur = n; pos = [...to]; nxt = null; mix = 0; if (opts.yaw != null) yaw = ty; dirty = true; draw();
@@ -415,7 +428,8 @@
       await new Promise((res) => {
         const step = (now) => {
           const ms = now - t0, t = Math.min(1, ms / mv.T), e = dist > 0.05 ? mv.at(ms) / dist : t;
-          pos = from.map((v, k) => v + (to[k] - v) * e);
+          pos = along(e * dist);
+          if (!turned && ms > mv.T - 1500) { ty = near(endYaw * D2R); turned = true; }   // on finit sur le plus beau plan de la pièce
           setSeg(cur, n, e);
           mix = mixAt(n, e);
           if (ms > mv.T - 900) tf = baseFov();   // l'angle se rouvre pendant l'atterrissage
@@ -427,6 +441,7 @@
       cur = n; nxt = null; mix = 0; seg = null; pos = [...to]; tf = baseFov();
     }
     busy = false; cv.classList.remove('moving'); dirty = true;
+    if (wantRoom) { const r = wantRoom; wantRoom = null; setTimeout(() => goRoom(r), 0); }
     onArrive?.(n);
     trim(n); preloadAround(n); sharpen(n);
   }
@@ -623,6 +638,7 @@
     settleUntil = performance.now() + 2600;
     walking = false;
     busy = false; cv.classList.remove('moving'); dirty = true;
+    if (wantRoom) { const r = wantRoom; wantRoom = null; setTimeout(() => goRoom(r), 0); }
     onArrive?.(cur);
     trim(cur); preloadAround(cur); sharpen(cur);
   }
@@ -636,9 +652,11 @@
     walking = true;
     // toucher au sol : le regard reste là où le visiteur regardait… sauf si, à l'arrivée, on serait collé à un mur
     // (moins de 1,2 m devant) : on se tourne alors vers le meilleur plan de la pièce
-    if (endYaw == null && n.dm && depthAt(n, Math.sin(ty), Math.cos(ty), 0) < 1.2) endYaw = bestYaw(n);
+    // la caméra s'arrête toujours sur le plus beau plan de la pièce (immobilier : on présente l'appartement)
+    if (endYaw == null) endYaw = bestYaw(n);
     if (endYaw != null) ty = near(endYaw * D2R);
-    const T = reduce ? 1 : 1100, t0 = performance.now();
+    // durée selon la distance : un pas de marche calme, jamais « poussé » loin d'un coup
+    const T = reduce ? 1 : Math.min(2600, 1500 + 260 * Math.hypot(n.x - a.x, n.y - a.y)), t0 = performance.now();
     jump = { a, b: n, e: 0 }; nxt = n;
     await new Promise((res) => {
       const step = (now) => {
@@ -651,12 +669,14 @@
     jump = null; cur = n; nxt = null; mix = 0; seg = null; pos = [...n.p]; walking = false;
     if (endYaw != null) { ty = near(endYaw * D2R); settleUntil = performance.now() + 2600; }   // fin du pivot, en douceur
     busy = false; cv.classList.remove('moving'); dirty = true;
+    if (wantRoom) { const r = wantRoom; wantRoom = null; setTimeout(() => goRoom(r), 0); }
     onArrive?.(cur);
     trim(cur); preloadAround(cur); sharpen(cur);
   }
   async function goRoom(roomId) {
     const n = nodeForRoom(roomId);
     if (!cur) return open(roomId);
+    if (busy) { wantRoom = roomId; return; }   // un passage est en cours : on ira là juste après (le dernier choix l'emporte)
     if (n === cur) { if (!busy) { ty = near(bestYaw(n) * D2R); settleUntil = performance.now() + 2600; } return; }
     // boutons de pièce : passage propre (jamais de photo déformée), même sur un long trajet entre deux pièces
     return jumpTo(n, bestYaw(n));
@@ -672,6 +692,18 @@
     set _segOn(v) { SEG_ON = !!v; dirty = true; },
     _release() { busy = false; nxt = null; mix = 0; seg = null; pos = [...cur.p]; dirty = true; },
     _ders: DER,
+    // contrôle : position à l'écran du dernier pas de chaque passage visible (pour cliquer comme un visiteur)
+    _feet() { if (!cur) return []; const M = viewProj(), R = cv.getBoundingClientRect(), out = [];
+      for (const k of cur.nb) { const n = nodes[k], t = trail(cur, n), q = t[t.length - 1], ex = q[0] - pos[0], ey = q[1] - pos[1], el = Math.hypot(ex, ey) || 1;
+        for (const dd of [el, el + 0.5, el + 1, el + 1.6, el + 2.4]) {
+          const w = [pos[0] + ex / el * dd, pos[1] + ey / el * dd, FLOORZ], u = [w[0] - cur.x, w[1] - cur.y, w[2] - cur.z], ul = Math.hypot(...u);
+          if (depthAt(cur, u[0] / ul, u[1] / ul, u[2] / ul) < ul - 0.1) break;   // caché par un mur ou un meuble
+          const v = [...w, 1], c = [0, 0, 0, 0]; for (let r = 0; r < 4; r++) for (let j = 0; j < 4; j++) c[r] += M[j * 4 + r] * v[j];
+          if (c[3] <= 0.05) continue; const x = R.left + (c[0] / c[3] + 1) / 2 * R.width, y = R.top + (1 - c[1] / c[3]) / 2 * R.height;
+          if (x > 20 && x < R.width - 20 && y > 20 && y < R.height - 20) out.push({ id: n.id, x: Math.round(x), y: Math.round(y), d: +dd.toFixed(2) }); } }
+      return out; },
+    _walk(id) { const n = nodes.find((m) => m.id === id); return n && goNode(n); },
+    _go(id, y = null) { const n = nodes.find((m) => m.id === id); if (!n) return; if (n === cur && y != null) { ty = yaw = y * D2R; dirty = true; return; } return cur ? jumpTo(n, y) : open(n.room); },
     get view() { return { yaw: +(yaw / D2R).toFixed(1), pitch: +(pitch / D2R).toFixed(1), fov: +fov.toFixed(1), node: cur?.id }; },
   };
 })();
