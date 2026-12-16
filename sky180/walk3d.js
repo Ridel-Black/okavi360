@@ -11,6 +11,12 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const nodes = DATA.nodes.map((n, i) => ({ ...n, i, p: [n.x, n.y, n.z], nb: new Set(), tex: null, vbo: null, dm: null, ready: null }));
   for (const [a, b] of DATA.links) { nodes[a].nb.add(b); nodes[b].nb.add(a); }
+  // où poser le pas vert vers un point, vu d'un autre : sur du sol libre et visible (jamais sur une table ou un fauteuil) ; sinon au point lui-même
+  const SPOTS = DATA.spots || {};
+  const spot = (from, n) => SPOTS[from.i + '>' + n.i] || [n.x, n.y];
+  // traces de pas : petit chemin sur le sol libre (contourne le mobilier, passe par les portes) qui mène au point voisin
+  const PATHS = DATA.paths || {};
+  const trail = (from, n) => PATHS[from.i + '>' + n.i] || [spot(from, n)];
 
   const cv = document.createElement('canvas');
   cv.id = 'walk3d'; cv.setAttribute('aria-label', 'Visite : glissez pour regarder, cliquez au sol pour avancer');
@@ -324,11 +330,16 @@
     if (!busy) {
       // petits ronds au sol : les endroits où l'on peut aller
       for (const k of cur.nb) {
-        const n = nodes[k], dx = n.x - pos[0], dy = n.y - pos[1], dist = Math.hypot(dx, dy);
-        if (dist > 7) continue;
-        const on = hover?.target === n;
-        // petits pas verts au sol, orteils vers le point (toujours bien visibles, même loin)
-        drawDisc([n.x, n.y, FLOORZ], on ? 0.40 : 0.32, on ? 1 : Math.max(0.88, 1 - dist * 0.02), 0, M, Math.atan2(dy, dx) - Math.PI / 2);
+        const n = nodes[k], tr = trail(cur, n), on = hover?.target === n;
+        for (let t = 0; t < tr.length; t++) {
+          const sp = tr[t], dx = sp[0] - pos[0], dy = sp[1] - pos[1], dist = Math.hypot(dx, dy);
+          if (dist > 8 || dist < 1.0) continue;
+          // un pas caché derrière un meuble ou un mur (carte de profondeur du point actuel) n'est pas dessiné
+          if (cur.dm) { const v = [sp[0] - cur.x, sp[1] - cur.y, FLOORZ - cur.z], dl = Math.hypot(...v); if (dl > 0.3 && depthAt(cur, v[0] / dl, v[1] / dl, v[2] / dl) < dl - 0.3) continue; }
+          const nx = tr[t + 1] || null, pv = tr[t - 1] || [cur.x, cur.y];
+          const hx = nx ? nx[0] - sp[0] : sp[0] - pv[0], hy = nx ? nx[1] - sp[1] : sp[1] - pv[1], last = t === tr.length - 1;
+          drawDisc([sp[0], sp[1], FLOORZ], (on ? 0.38 : 0.30) * (last ? 1.1 : 0.9), on ? 1 : Math.max(0.88, 1 - dist * 0.02), 0, M, Math.atan2(hy, hx) - Math.PI / 2);
+        }
       }
       // le cercle qui suit la souris, couché sur le sol
       if (hover?.hit) drawDisc(hover.hit, 0.28, hover.target ? 0.95 : 0.45, hover.target ? 0.16 : 0.05, M);
@@ -350,10 +361,10 @@
     for (const k of cur.nb) {
       const n = nodes[k];
       if (hit) {
-        const s = Math.hypot(n.x - hit[0], n.y - hit[1]);
-        if (s < 1.7 && s < best) { best = s; target = n; }
+        let s = 1e9; for (const q of trail(cur, n)) s = Math.min(s, Math.hypot(q[0] - hit[0], q[1] - hit[1]));
+        if (s < 1.4 && s < best) { best = s; target = n; }
       } else {
-        const w = [n.x - pos[0], n.y - pos[1], n.z - 1.2 - pos[2]], l = Math.hypot(...w);
+        const tr = trail(cur, n), sp = tr[tr.length - 1], w = [sp[0] - pos[0], sp[1] - pos[1], FLOORZ - pos[2]], l = Math.hypot(...w);
         const ang = Math.acos((w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / l);
         if (ang < 18 * D2R && ang < best) { best = ang; target = n; }
       }
