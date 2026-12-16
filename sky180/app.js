@@ -81,16 +81,16 @@
     { id: 'a_salon', name: 'Salon', sub: 'Séjour · 8,62 × 4,24 m', img: ['r15', 'r14'], go: [], pano: P104 + 'salon.jpg', yaw0: 29, links: [{ to: 'a_repas', yaw: 170 }, { to: 'a_entree', yaw: -151 }, { to: 'a_cuisine', yaw: 136 }, { to: 'a_couloir', yaw: 84 }, { to: 'a_balcon', yaw: -1 }] },
     { id: 'a_repas', name: 'Salle à manger', sub: 'Ouverte sur le séjour', img: ['r12', 'r13'], go: [], pano: P104 + 'repas.jpg', yaw0: 65, links: [{ to: 'a_salon', yaw: -10 }, { to: 'a_cuisine', yaw: 82 }, { to: 'a_entree', yaw: -102 }] },
     { id: 'a_entree', name: 'Entrée', sub: 'Hall de l’appartement', img: [], go: [], pano: P104 + 'entree.jpg', yaw0: 58, links: [{ to: 'a_salon', yaw: 29 }, { to: 'a_repas', yaw: 78 }, { to: 'a_couloir', yaw: 50 }] },
-    { id: 'a_cuisine', name: 'Cuisine', sub: '3,04 × 3,04 m', img: ['r05'], go: [], pano: P104 + 'cuisine.jpg', yaw0: -18, links: [{ to: 'a_repas', yaw: -90 }, { to: 'a_bua', yaw: 123 }] },
-    { id: 'a_bua', name: 'Buanderie', sub: '1,63 × 2,36 m', img: [], go: [], pano: P104 + 'bua.jpg', yaw0: 90, links: [{ to: 'a_cuisine', yaw: -104 }] },
+    { id: 'a_cuisine', name: 'Cuisine', sub: '3,04 × 3,04 m', img: ['r05'], go: [], pano: P104 + 'cuisine.jpg', yaw0: -55, links: [{ to: 'a_repas', yaw: -90 }, { to: 'a_bua', yaw: 123 }] },
+    { id: 'a_bua', name: 'Buanderie', sub: '1,63 × 2,36 m', img: [], go: [], pano: P104 + 'bua.jpg', yaw0: 100, links: [{ to: 'a_cuisine', yaw: -104 }] },
     { id: 'a_couloir', name: 'Couloir', sub: 'Distribution des chambres', img: [], go: [], pano: P104 + 'couloir.jpg', yaw0: -95, links: [{ to: 'a_salon', yaw: -90 }, { to: 'a_ch2', yaw: -17 }, { to: 'a_pwd', yaw: -74 }, { to: 'a_rng', yaw: 116 }, { to: 'a_ch1', yaw: 90 }] },
     { id: 'a_pwd', name: 'Toilettes invités', sub: '1,39 × 1,68 m', img: [], go: [], pano: P104 + 'pwd.jpg', yaw0: 79, links: [{ to: 'a_couloir', yaw: -156 }] },
     { id: 'a_rng', name: 'Rangement', sub: '1,20 × 1,72 m', img: [], go: [], pano: P104 + 'rng.jpg', yaw0: -43, links: [{ to: 'a_couloir', yaw: -6 }] },
-    { id: 'a_tj', name: 'Salle d’eau', sub: 'Attenante à la chambre 2', img: [], go: [], pano: P104 + 'tj.jpg', yaw0: -29, links: [{ to: 'a_ch2', yaw: 51 }] },
+    { id: 'a_tj', name: 'Salle d’eau', sub: 'Attenante à la chambre 2', img: [], go: [], pano: P104 + 'tj.jpg', yaw0: 50, links: [{ to: 'a_ch2', yaw: 51 }] },
     { id: 'a_ch2', name: 'Chambre 2', sub: '3,97 × 3,80 m', img: ['r20', 'r16'], go: [], pano: P104 + 'ch2.jpg', yaw0: 7, links: [{ to: 'a_couloir', yaw: -175 }, { to: 'a_tj', yaw: -24 }, { to: 'a_balcon', yaw: 21 }] },
     { id: 'a_ch1', name: 'Chambre principale', sub: '5,41 × 3,34 m · dressing', img: ['r07', 'r09'], go: [], pano: P104 + 'ch1.jpg', yaw0: 79, links: [{ to: 'a_couloir', yaw: -142 }, { to: 'a_dress', yaw: -160 }] },
-    { id: 'a_dress', name: 'Dressing', sub: '2,48 × 1,49 m', img: [], go: [], pano: P104 + 'dress.jpg', yaw0: -100, links: [{ to: 'a_ch1', yaw: 3 }, { to: 'a_sdbp', yaw: 88 }] },
-    { id: 'a_sdbp', name: 'Salle de bain parents', sub: '3,04 × 1,85 m', img: [], go: [], pano: P104 + 'sdbp.jpg', yaw0: 58, links: [{ to: 'a_dress', yaw: -65 }] },
+    { id: 'a_dress', name: 'Dressing', sub: '2,48 × 1,49 m', img: [], go: [], pano: P104 + 'dress.jpg', yaw0: 6, links: [{ to: 'a_ch1', yaw: 3 }, { to: 'a_sdbp', yaw: 88 }] },
+    { id: 'a_sdbp', name: 'Salle de bain parents', sub: '3,04 × 1,85 m', img: [], go: [], pano: P104 + 'sdbp.jpg', yaw0: 120, links: [{ to: 'a_dress', yaw: -65 }] },
     { id: 'a_balcon', name: 'Balcon', sub: '2,83 × 10,22 m', img: [], go: [], pano: P104 + 'balcon.jpg', yaw0: 0, links: [{ to: 'a_salon', yaw: -110 }, { to: 'a_ch2', yaw: 126 }] },
   ];
   // Pièces selon le type : 1 chambre sans chambre 2 ; 3 chambres avec la chambre de l'étage ; penthouse avec la mezzanine.
@@ -1622,7 +1622,7 @@
   function armDoorIn() {
     const src = CLIPS.doorin?.src;
     if (!src || reduce || !walk) return Promise.resolve(false);
-    walk.warm?.('entree');   // la vue d'arrivée (et sa version fine) se télécharge pendant qu'on est devant la porte
+    walk.warm?.(RLIST.some((x) => x.id === 'a_entree') ? 'a_entree' : 'entree');   // la vue d'arrivée (et sa version fine) se télécharge pendant qu'on est devant la porte
     if (slowNet && !doorInP) return Promise.resolve(false); // connexion lente : pas de vidéo de seuil, on entre en fondu
     return doorInP || (doorInP = (async () => {
       const url = await warm(src);
@@ -2102,7 +2102,12 @@
     Promise.race([flReady, wait(8000)]).then(() => {
       measureNet('assets/floor.jpg', 340000);
       // dans l'ordre de la visite : la porte (image fixe), puis l'entrée de l'appartement en 360, puis les vidéos
-      loadImg('assets/door_stop.jpg').then(() => walk?.warm?.('entree'));
+      loadImg('assets/door_stop.jpg').then(() => {
+        // on ne télécharge que l'entrée de l'appartement réellement visé (le 104 sur presque tous les étages ; la démo seulement au penthouse)
+        const m = location.hash.match(/^#appart-(\d{1,2})(0[1-8])$/);
+        const list = m ? roomsFor(typeOf(+m[1], m[2])) : RLIST;
+        walk?.warm?.(list.some((x) => x.id === 'a_entree') ? 'a_entree' : 'entree');
+      });
       setTimeout(() => { if (!slowNet) { warm(CLIPS.floor?.rev); warm(CLIPS.door?.src); } loadPlate(); }, 1500);
       setTimeout(() => { if (!slowNet) warm(CLIPS.doorin?.src); preload('assets/apt.jpg'); }, 4500);
     });

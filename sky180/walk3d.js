@@ -27,7 +27,7 @@
   const MAXTEX = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
   // iPhone/iPad ne donnent pas leur mémoire : sur petit écran on reste prudent (360 en 4K, pas de 6K de 72 Mo)
   const MEM = navigator.deviceMemory || (SMALL ? 3 : 8);
-  const HDOK = (n) => DATA.hd === true || (DATA.hdl || []).includes(n.id);
+  const HDOK = (n) => !n.nohd && (DATA.hd === true || (DATA.hdl || []).includes(n.id));
   const HDSUF = !(DATA.hd || (DATA.hdl || []).length) || MAXTEX < 8192 || MEM < 3 ? null : SMALL ? (MEM >= 4 ? '_md' : null) : '_hd';
   let hd = null; // { n, tex } : une seule vue fine à la fois en mémoire
 
@@ -38,7 +38,7 @@
   // et projection correcte pendant le déplacement
   // iPhone : en revenant d'une autre appli (WhatsApp…), Safari peut effacer la 3D ; tout ce qui est sur la carte
   // graphique est alors recréé par gpu() (sinon écran noir).
-  let PM, PD, U, aPos, aQ, ibo, quad, lost = false;
+  let PM, PD, U, aPos, aQ, ibo, quad, PAS, lost = false;
   function gpu() {
   if (DER) gl.getExtension('OES_standard_derivatives');   // à réactiver après chaque retour de la 3D
   PM = prog(
@@ -53,13 +53,20 @@
     `float u=atan(d.x,d.y)/6.2831853+.5;float v=.5-asin(clamp(d.z,-1.,1.))/3.1415927;
      vec3 c=texture2D(tex,vec2(u,v)).rgb;gl_FragColor=vec4(c*lift,a);}`);
   PD = prog(
-    'attribute vec2 q;uniform mat4 vp;uniform vec3 c;uniform float r;varying vec2 l;void main(){l=q;gl_Position=vp*vec4(c+vec3(q*r,0.),1.);}',
-    `precision mediump float;varying vec2 l;uniform float a;uniform float fill;
-     void main(){float d=length(l);if(d>1.)discard;float ring=smoothstep(.74,.8,d)*(1.-smoothstep(.93,1.,d));
+    'attribute vec2 q;uniform mat4 vp;uniform vec3 c;uniform float r;uniform float rot;varying vec2 l;void main(){l=q;float cs=cos(rot),sn=sin(rot);vec2 p=vec2(cs*q.x-sn*q.y,sn*q.x+cs*q.y);gl_Position=vp*vec4(c+vec3(p*r,0.),1.);}',
+    `precision mediump float;varying vec2 l;uniform float a;uniform float fill;uniform float feet;uniform sampler2D st;
+     void main(){if(feet>.5){vec4 t=texture2D(st,vec2(l.x*.5+.5,.5-l.y*.5));gl_FragColor=vec4(t.rgb,t.a*a);return;}
+     float d=length(l);if(d>1.)discard;float ring=smoothstep(.74,.8,d)*(1.-smoothstep(.93,1.,d));
      float al=max(ring,fill*(1.-smoothstep(.7,.8,d)));gl_FragColor=vec4(1.,1.,1.,al*a);}`);
   if (!PM || !PD) return false;
   const L = (p, n) => gl.getUniformLocation(p, n);
-  U = { vp: L(PM, 'vp'), ctr: L(PM, 'ctr'), tex: L(PM, 'tex'), alpha: L(PM, 'alpha'), lift: L(PM, 'lift'), cut: L(PM, 'cut'), eye: L(PM, 'eye'), mgk: L(PM, 'mgk'), dvp: L(PD, 'vp'), dc: L(PD, 'c'), dr: L(PD, 'r'), da: L(PD, 'a'), dfill: L(PD, 'fill') };
+  U = { vp: L(PM, 'vp'), ctr: L(PM, 'ctr'), tex: L(PM, 'tex'), alpha: L(PM, 'alpha'), lift: L(PM, 'lift'), cut: L(PM, 'cut'), eye: L(PM, 'eye'), mgk: L(PM, 'mgk'), dvp: L(PD, 'vp'), dc: L(PD, 'c'), dr: L(PD, 'r'), da: L(PD, 'a'), dfill: L(PD, 'fill'), drot: L(PD, 'rot'), dfeet: L(PD, 'feet'), dst: L(PD, 'st') };
+  // les petits pas verts (icône du client) posés au sol à la place des ronds : texture chargée une fois, recréée si la 3D est perdue
+  if (!window.__pasImg) { window.__pasImg = new Image(); window.__pasImg.src = BASE + '../pas.png'; }
+  PAS = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, PAS); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([57, 217, 138, 0]));
+  const upPas = () => { if (!window.__pasImg.naturalWidth) return; gl.bindTexture(gl.TEXTURE_2D, PAS); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, window.__pasImg); gl.generateMipmap?.(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); try { dirty = true; } catch (e) {} };
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (window.__pasImg.complete) upPas(); else window.__pasImg.addEventListener('load', upPas, { once: true });
   aPos = gl.getAttribLocation(PM, 'pos'); aQ = gl.getAttribLocation(PD, 'q');
   ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, IDX, gl.STATIC_DRAW);
   quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -215,9 +222,12 @@
     gl.uniform1f(U.alpha, alpha); gl.drawElements(gl.TRIANGLES, NIDX, gl.UNSIGNED_SHORT, 0);
     gl.depthFunc(gl.LESS);
   }
-  function drawDisc(c, r, a, fill, M) {
+  function drawDisc(c, r, a, fill, M, rot = null) {
     gl.useProgram(PD); gl.uniformMatrix4fv(U.dvp, false, M);
     gl.uniform3fv(U.dc, c); gl.uniform1f(U.dr, r); gl.uniform1f(U.da, a); gl.uniform1f(U.dfill, fill);
+    // rot != null : on dessine les petits pas verts, orteils tournés vers le point (rot = cap en radians)
+    gl.uniform1f(U.drot, rot ?? 0); gl.uniform1f(U.dfeet, rot === null ? 0 : 1);
+    if (rot !== null) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, PAS); gl.uniform1i(U.dst, 0); }
     gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(aQ); gl.vertexAttribPointer(aQ, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -317,7 +327,8 @@
         const n = nodes[k], dx = n.x - pos[0], dy = n.y - pos[1], dist = Math.hypot(dx, dy);
         if (dist > 7) continue;
         const on = hover?.target === n;
-        drawDisc([n.x, n.y, FLOORZ], on ? 0.2 : 0.14, on ? 0.95 : Math.max(0.18, 0.5 - dist * 0.05), on ? 0.25 : 0.08, M);
+        // petits pas verts au sol, orteils vers le point (toujours bien visibles, même loin)
+        drawDisc([n.x, n.y, FLOORZ], on ? 0.40 : 0.32, on ? 1 : Math.max(0.88, 1 - dist * 0.02), 0, M, Math.atan2(dy, dx) - Math.PI / 2);
       }
       // le cercle qui suit la souris, couché sur le sol
       if (hover?.hit) drawDisc(hover.hit, 0.28, hover.target ? 0.95 : 0.45, hover.target ? 0.16 : 0.05, M);
@@ -509,6 +520,7 @@
   function nodeForRoom(id) {
     const rid = ALIAS[id] || id, s = ROOM_SPOT[id] || [5.4, 3.3];
     let pool = nodes.filter((n) => n.room === rid && n.nb.size); if (!pool.length) pool = nodes.filter((n) => n.nb.size); if (!pool.length) pool = nodes;
+    const mainN = pool.find((n) => n.main); if (mainN) return mainN;   // pièces du 104 : le point principal de la pièce
     return pool.reduce((a, b) => (Math.hypot(a.x - s[0], a.y - s[1]) <= Math.hypot(b.x - s[0], b.y - s[1]) ? a : b));
   }
   // regard par défaut en arrivant dans une pièce : vers le centre de l'appartement
@@ -516,13 +528,13 @@
   // Meilleur plan de chaque pièce (choisi à l'œil sur 12 vues autour de chaque point d'arrivée) :
   // jamais face à un mur ni derrière un fauteuil. Degrés, même repère que la visite.
   const BEST = { n05: 272, n00: 178, n01: 348, n08: 105, n15: 298, n14: 122, n07: 92 };
-  const bestYaw = (n) => BEST[n.id] ?? lookFrom(n);
+  const bestYaw = (n) => n.yaw0 ?? BEST[n.id] ?? lookFrom(n);
   const has = (id) => !!(ROOM_SPOT[id] || nodes.some((n) => n.room === id));
   async function open(roomId, opts = {}) {
     const n = opts.node ? nodes.find((m) => m.id === opts.node) : nodeForRoom(roomId);
     await load(n);
     cur = n; nxt = null; mix = 0; pos = [...n.p];
-    yaw = ty = (opts.yaw ?? bestYaw(n)) * D2R; pitch = tp = -4 * D2R; vy = vp = 0;
+    yaw = ty = (opts.yaw ?? bestYaw(n)) * D2R; pitch = tp = (String(n.id).startsWith('a_') ? -14 : -4) * D2R; vy = vp = 0;   // appartement : pièces petites, les pas verts proches doivent rester à l'écran
     tf = baseFov(); fov = opts.fov ?? (reduce ? tf : tf * 0.8);  // opts.fov : reprendre exactement le cadre d'un clip vidéo
     live = true; cv.classList.add('on'); size(); dirty = true; draw();
     preloadAround(n); sharpen(n);
