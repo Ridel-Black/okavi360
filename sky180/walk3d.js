@@ -300,7 +300,17 @@
     return { Mc: viewProj(pc, fc), Mn: viewProj(pn, fn), ec: pc, en: pn };
   }
   let hover = null; // { hit:[x,y,z], target:node }
+  let stepsScr = [];   // contrôle : position à l'écran des pas dessinés
   const FLOORZ = 0.012;
+  // le sol est-il libre et visible sous tout le pas (centre + 6 points du bord) ? sinon le pas toucherait un meuble
+  function floorFree(x, y) {
+    for (let a = -1; a < 6; a++) {
+      const px = a < 0 ? x : x + 0.17 * Math.cos(a * Math.PI / 3), py = a < 0 ? y : y + 0.17 * Math.sin(a * Math.PI / 3);
+      const v = [px - cur.x, py - cur.y, FLOORZ - cur.z], dl = Math.hypot(...v);
+      if (dl > 0.3 && depthAt(cur, v[0] / dl, v[1] / dl, v[2] / dl) < dl - 0.1) return false;
+    }
+    return true;
+  }
   function draw() {
     if (!cur?.tex || lost) return;
     const M = viewProj();
@@ -333,19 +343,26 @@
     } else {
       drawNode(cur, 1, M);
     }
+    stepsScr = [];
+    // 16/12 (Ridel) : les pas sont « collés » au sol : la profondeur de la photo cache, au pixel près, ce qui passe
+    // derrière un meuble (avant, un pas pouvait se dessiner par-dessus le bord d'une table ou d'un canapé)
     gl.disable(gl.DEPTH_TEST);
     if (!busy) {
       // petits ronds au sol : les endroits où l'on peut aller
+      const rc = cv.getBoundingClientRect(), tq = Math.tan((fov * D2R) / 2), aq = rc.width / rc.height, B = basis();
       for (const k of cur.nb) {
         const n = nodes[k], tr = trail(cur, n), on = hover?.target === n;
         for (let t = 0; t < tr.length; t++) {
           const sp = tr[t], dx = sp[0] - pos[0], dy = sp[1] - pos[1], dist = Math.hypot(dx, dy);
           if (dist > 8 || dist < 1.0) continue;
           // un pas caché derrière un meuble ou un mur (carte de profondeur du point actuel) n'est pas dessiné
-          if (cur.dm) { const v = [sp[0] - cur.x, sp[1] - cur.y, FLOORZ - cur.z], dl = Math.hypot(...v); if (dl > 0.3 && depthAt(cur, v[0] / dl, v[1] / dl, v[2] / dl) < dl - 0.3) continue; }
+          // 16/12 (Ridel) : le pas doit être « collé » au sol : s'il touche un meuble (centre ou bords), on ne le dessine pas
+          if (cur.dm && !floorFree(sp[0], sp[1])) continue;
           const nx = tr[t + 1] || null, pv = tr[t - 1] || [cur.x, cur.y];
           const hx = nx ? nx[0] - sp[0] : sp[0] - pv[0], hy = nx ? nx[1] - sp[1] : sp[1] - pv[1], last = t === tr.length - 1;
           drawDisc([sp[0], sp[1], FLOORZ], (on ? 0.19 : 0.15) * (last ? 1.1 : 0.9), on ? 0.72 : 0.4, 0, M, Math.atan2(hy, hx) - Math.PI / 2);
+          { const v = [sp[0] - pos[0], sp[1] - pos[1], FLOORZ - pos[2]], z = v[0] * B.f[0] + v[1] * B.f[1] + v[2] * B.f[2];
+            if (z > 0.1) stepsScr.push({ to: n.id, x: rc.left + (1 + (v[0] * B.r[0] + v[1] * B.r[1] + v[2] * B.r[2]) / (z * tq * aq)) * rc.width / 2, y: rc.top + (1 - (v[0] * B.u[0] + v[1] * B.u[1] + v[2] * B.u[2]) / (z * tq)) * rc.height / 2 }); }
         }
       }
       // le cercle qui suit la souris, couché sur le sol
@@ -378,6 +395,17 @@
         const tr = trail(cur, n), sp = tr[tr.length - 1], w = [sp[0] - pos[0], sp[1] - pos[1], FLOORZ - pos[2]], l = Math.hypot(...w);
         const ang = Math.acos((w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / l);
         if (ang < 18 * D2R && ang < best) { best = ang; target = n; }
+      }
+    }
+    if (!target) {
+      // 16/12 : un seul toucher doit suffire : sol touché un peu à côté des pas → le passage le plus proche dans la direction visée
+      for (const k of cur.nb) {
+        const n = nodes[k], tr = trail(cur, n);
+        for (const sp of tr) {
+          const w = [sp[0] - pos[0], sp[1] - pos[1], FLOORZ - pos[2]], l = Math.hypot(...w);
+          const ang = Math.acos(Math.max(-1, Math.min(1, (w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / l)));
+          if (ang < 16 * D2R && ang < best) { best = ang; target = n; }
+        }
       }
     }
     return { hit, target };
@@ -694,7 +722,7 @@
     // photo de la vue actuelle (fondu vers une pièce 360) : rendu et copie dans la même tâche, sinon l'image est vide
     snap(ctx, w, h) { if (!live || !cur?.tex || lost) return false; dirty = true; draw(); ctx.drawImage(cv, 0, 0, w, h); return true; },
     set onArrive(f) { onArrive = f; },
-    get live() { return live; }, get node() { return cur; },
+    get live() { return live; }, get node() { return cur; }, get steps() { return stepsScr; }, get busy() { return busy; },
     // contrôle : figer le passage vers le point voisin « id » à la fraction t (0 → 1)
     async _peek(id, t) { const n = nodes.find((m) => m.id === id); await load(n); const a = cur; busy = true; nxt = n; pos = a.p.map((v, k) => v + (n.p[k] - v) * t); setSeg(a, n, t); mix = SEG_ON ? smooth(0.45, 0.55, t) : smooth(0.3, 0.7, t); dirty = true; },
     set _segOn(v) { SEG_ON = !!v; dirty = true; },
