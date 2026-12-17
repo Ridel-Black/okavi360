@@ -303,8 +303,8 @@
   let stepsScr = [];   // contrôle : position à l'écran des pas dessinés
   const FLOORZ = 0.012;
   // le sol est-il libre et visible sous tout le pas (centre + 6 points du bord) ? sinon le pas toucherait un meuble
-  function floorFree(x, y) {
-    for (let a = -1; a < 6; a++) {
+  function floorFree(x, y, centre = false) {
+    for (let a = -1; a < (centre ? 0 : 6); a++) {
       const px = a < 0 ? x : x + 0.17 * Math.cos(a * Math.PI / 3), py = a < 0 ? y : y + 0.17 * Math.sin(a * Math.PI / 3);
       const v = [px - cur.x, py - cur.y, FLOORZ - cur.z], dl = Math.hypot(...v);
       if (dl > 0.3 && depthAt(cur, v[0] / dl, v[1] / dl, v[2] / dl) < dl - 0.1) return false;
@@ -351,13 +351,20 @@
       // petits ronds au sol : les endroits où l'on peut aller
       const rc = cv.getBoundingClientRect(), tq = Math.tan((fov * D2R) / 2), aq = rc.width / rc.height, B = basis();
       for (const k of cur.nb) {
-        const n = nodes[k], tr = trail(cur, n), on = hover?.target === n;
+        const n = nodes[k], tr0 = trail(cur, n), on = hover?.target === n, e0 = tr0[tr0.length - 1];
+        // 17/12 soir : un chemin qui s'arrête à la porte (petite pièce, cuisine) → on montre aussi un pas là où l'on arrive,
+        // s'il est sur le sol libre, pour qu'on voie toujours où mène le passage
+        const tr = Math.hypot(e0[0] - n.x, e0[1] - n.y) > 1.2 ? [...tr0, [(e0[0] + n.x) / 2, (e0[1] + n.y) / 2], [n.x, n.y]] : tr0;
+        // un pas caché derrière un meuble ou un mur (carte de profondeur du point actuel) n'est pas dessiné
+        // 16/12 (Ridel) : le pas doit être « collé » au sol : s'il touche un meuble (centre ou bords), on ne le dessine pas
+        // 17/12 soir (Ridel : « toutes les pièces doivent être visitables au pas ») : si AUCUN pas d'un passage n'est visible
+        // (seuil de porte étroit, petite salle d'eau), on montre quand même ceux dont le centre est sur le sol visible
+        const vis = (sp, c) => { const dist = Math.hypot(sp[0] - pos[0], sp[1] - pos[1]); return dist <= 8 && dist >= (c ? 0.7 : 1.0) && (!cur.dm || floorFree(sp[0], sp[1], c)); };
+        let show = tr.map((sp) => vis(sp, false));
+        if (!show.some(Boolean)) show = tr.map((sp) => vis(sp, true));
         for (let t = 0; t < tr.length; t++) {
-          const sp = tr[t], dx = sp[0] - pos[0], dy = sp[1] - pos[1], dist = Math.hypot(dx, dy);
-          if (dist > 8 || dist < 1.0) continue;
-          // un pas caché derrière un meuble ou un mur (carte de profondeur du point actuel) n'est pas dessiné
-          // 16/12 (Ridel) : le pas doit être « collé » au sol : s'il touche un meuble (centre ou bords), on ne le dessine pas
-          if (cur.dm && !floorFree(sp[0], sp[1])) continue;
+          const sp = tr[t];
+          if (!show[t]) continue;
           const nx = tr[t + 1] || null, pv = tr[t - 1] || [cur.x, cur.y];
           const hx = nx ? nx[0] - sp[0] : sp[0] - pv[0], hy = nx ? nx[1] - sp[1] : sp[1] - pv[1], last = t === tr.length - 1;
           drawDisc([sp[0], sp[1], FLOORZ], (on ? 0.19 : 0.15) * (last ? 1.1 : 0.9), on ? 0.72 : 0.4, 0, M, Math.atan2(hy, hx) - Math.PI / 2);
@@ -465,7 +472,10 @@
         const step = (now) => {
           const ms = now - t0, t = Math.min(1, ms / mv.T), e = dist > 0.05 ? mv.at(ms) / dist : t;
           pos = along(e * dist);
-          if (!turned && ms > mv.T - 1500) { ty = near(endYaw * D2R); lvl(n); turned = true; }   // on finit sur le plus beau plan de la pièce
+          // 17/12 (Ridel) : toucher un pas = on AVANCE dans la maison, le regard suit le chemin (devant soi), aucune rotation vers un « plus beau plan ».
+          // Le cadrage du promoteur ne sert qu'aux boutons de pièce (goRoom / jumpTo).
+          if (opts.yaw != null && !turned && ms > mv.T - 1500) { ty = near(endYaw * D2R); turned = true; }
+          else if (!turned) { const a = along(Math.min(dist, e * dist + 0.8)), b2 = along(Math.max(0, Math.min(dist, e * dist + 0.8) - 1.0)); if (Math.hypot(a[0] - b2[0], a[1] - b2[1]) > 0.25) ty = near(Math.atan2(a[0] - b2[0], a[1] - b2[1])); }
           setSeg(cur, n, e);
           mix = mixAt(n, e);
           if (ms > mv.T - 900) tf = baseFov();   // l'angle se rouvre pendant l'atterrissage
