@@ -8,7 +8,7 @@ window.SKY_CLIPS = {
   floor: { src: 'assets/clips/floor.mp4', rev: 'assets/clips/floor_rev.mp4', rate: 1 },
   door: { src: 'assets/clips/door.mp4', plate: 'assets/door_plate.json' },
   doorin: { src: 'assets/clips/doorin.mp4' },
-  doorin104: { src: 'assets/clips/doorin104.mp4' },
+  doorin104: { src: 'assets/clips/doorin104.mp4?v=1217p' },
   film: { src: 'assets/film/fpv.mp4?v=1211', small: 'assets/film/fpv_720.mp4?v=1211', low: 'assets/film/fpv_480.mp4?v=1211', tiny: 'assets/film/fpv_360.mp4?v=1211', poster: 'assets/film/fpv_poster.jpg' },
-  film104: { src: 'assets/film/fpv104.mp4?v=1217', small: 'assets/film/fpv104_720.mp4?v=1217', low: 'assets/film/fpv104_480.mp4?v=1217', tiny: 'assets/film/fpv104_360.mp4?v=1217', poster: 'assets/film/fpv104_poster.jpg?v=1217' },
+  film104: { src: 'assets/film/fpv104.mp4?v=1217p', small: 'assets/film/fpv104_720.mp4?v=1217p', low: 'assets/film/fpv104_480.mp4?v=1217p', tiny: 'assets/film/fpv104_360.mp4?v=1217p', poster: 'assets/film/fpv104_poster.jpg?v=1217p' },
 };

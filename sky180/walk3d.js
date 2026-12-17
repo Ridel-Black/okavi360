@@ -465,7 +465,7 @@
         const step = (now) => {
           const ms = now - t0, t = Math.min(1, ms / mv.T), e = dist > 0.05 ? mv.at(ms) / dist : t;
           pos = along(e * dist);
-          if (!turned && ms > mv.T - 1500) { ty = near(endYaw * D2R); turned = true; }   // on finit sur le plus beau plan de la pièce
+          if (!turned && ms > mv.T - 1500) { ty = near(endYaw * D2R); lvl(n); turned = true; }   // on finit sur le plus beau plan de la pièce
           setSeg(cur, n, e);
           mix = mixAt(n, e);
           if (ms > mv.T - 900) tf = baseFov();   // l'angle se rouvre pendant l'atterrissage
@@ -590,13 +590,14 @@
   // Meilleur plan de chaque pièce (choisi à l'œil sur 12 vues autour de chaque point d'arrivée) :
   // jamais face à un mur ni derrière un fauteuil. Degrés, même repère que la visite.
   const BEST = { n05: 272, n00: 178, n01: 348, n08: 105, n15: 298, n14: 122, n07: 92 };
+  const lvl = (n) => { if (n && n.pitch0 != null) tp = n.pitch0 * D2R; };   // arrivée : regard droit comme la photo du promoteur
   const bestYaw = (n) => n.yaw0 ?? BEST[n.id] ?? lookFrom(n);
   const has = (id) => !!(ROOM_SPOT[id] || nodes.some((n) => n.room === id));
   async function open(roomId, opts = {}) {
     const n = opts.node ? nodes.find((m) => m.id === opts.node) : nodeForRoom(roomId);
     await load(n);
     cur = n; nxt = null; mix = 0; pos = [...n.p];
-    yaw = ty = (opts.yaw ?? bestYaw(n)) * D2R; pitch = tp = (String(n.id).startsWith('a_') ? -14 : -4) * D2R; vy = vp = 0;   // appartement : pièces petites, les pas verts proches doivent rester à l'écran
+    yaw = ty = (opts.yaw ?? bestYaw(n)) * D2R; pitch = tp = (opts.pitch ?? n.pitch0 ?? (String(n.id).startsWith('a_') ? -14 : -4)) * D2R; vy = vp = 0;   // pitch0 : cadrage de la photo du promoteur (17/12) ; appartement : pièces petites, les pas verts proches doivent rester à l'écran
     tf = baseFov(); fov = opts.fov ?? (reduce ? tf : tf * 0.8);  // opts.fov : reprendre exactement le cadre d'un clip vidéo
     live = true; cv.classList.add('on'); size(); dirty = true; draw();
     preloadAround(n); sharpen(n);
@@ -660,7 +661,7 @@
         mix = mixAt(b, lt);
         // regarder où l'on va : un point 1,6 m plus loin sur le chemin (comme le film FPV)
         const la = pointAt(sDist + 1.6);
-        if (endYaw != null && Ltot - sDist < 1.3) ty = near(endYaw * D2R);   // en arrivant : on pivote vers le meilleur plan de la pièce
+        if (endYaw != null && Ltot - sDist < 1.3) { ty = near(endYaw * D2R); lvl(path[path.length - 1]); }   // en arrivant : on pivote vers le meilleur plan de la pièce
         else if (Math.hypot(la[0] - pos[0], la[1] - pos[1]) > 0.3) ty = near(Math.atan2(la[0] - pos[0], la[1] - pos[1]));
         if (ms > mv.T - 900) tf = baseFov();   // l'angle se rouvre pendant l'atterrissage
         dirty = true;
@@ -690,7 +691,7 @@
     // (moins de 1,2 m devant) : on se tourne alors vers le meilleur plan de la pièce
     // la caméra s'arrête toujours sur le plus beau plan de la pièce (immobilier : on présente l'appartement)
     if (endYaw == null) endYaw = bestYaw(n);
-    if (endYaw != null) ty = near(endYaw * D2R);
+    if (endYaw != null) { ty = near(endYaw * D2R); lvl(n); }
     // durée selon la distance : un pas de marche calme, jamais « poussé » loin d'un coup
     const T = reduce ? 1 : Math.min(2600, 1500 + 260 * Math.hypot(n.x - a.x, n.y - a.y)), t0 = performance.now();
     jump = { a, b: n, e: 0 }; nxt = n;
