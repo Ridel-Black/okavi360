@@ -456,7 +456,10 @@
     const along = (d) => { for (let k = 0; k < segL.length; k++) { if (d <= segL[k] || k === segL.length - 1) { const f = segL[k] > 1e-6 ? Math.min(1, d / segL[k]) : 1; return way[k].map((v, j) => v + (way[k + 1][j] - v) * f); } d -= segL[k]; } return to; };
     const endYaw = opts.yaw ?? bestYaw(n); let turned = false;
     // en marchant, on regarde devant soi (vers où l'on va), puis on se tourne vers le plus beau plan à l'arrivée
-    { const q = way[Math.min(2, way.length - 1)]; if (Math.hypot(q[0] - from[0], q[1] - from[1]) > 0.3) ty = near(Math.atan2(q[0] - from[0], q[1] - from[1])); }
+    // 17/12 nuit (Ridel : « quand je clique sur un pas, ça ne doit pas tourner ») : le regard ne bouge PAS pendant le pas.
+    // Seule exception : la pièce visée est franchement sur le côté ou derrière (> 70°) → un seul quart de tour doux vers elle.
+    { const dY = Math.atan2(to[0] - from[0], to[1] - from[1]); let dd = dY - yaw; dd = Math.atan2(Math.sin(dd), Math.cos(dd));
+      if (Math.abs(dd) > 70 * D2R && Math.hypot(to[0] - from[0], to[1] - from[1]) > 0.3) ty = near(dY); else ty = yaw; }
     if (opts.yaw != null) { ty = opts.yaw * D2R; }
     if (opts.face) { ty = near(endYaw * D2R); turned = true; }   // pas d'entrée : le regard reste sur le séjour du début à la fin
     if (!isNear || reduce) {
@@ -475,7 +478,7 @@
           // 17/12 (Ridel) : toucher un pas = on AVANCE dans la maison, le regard suit le chemin (devant soi), aucune rotation vers un « plus beau plan ».
           // Le cadrage du promoteur ne sert qu'aux boutons de pièce (goRoom / jumpTo).
           if (opts.yaw != null && !turned && ms > mv.T - 1500) { ty = near(endYaw * D2R); turned = true; }
-          else if (!turned) { const a = along(Math.min(dist, e * dist + 0.8)), b2 = along(Math.max(0, Math.min(dist, e * dist + 0.8) - 1.0)); if (Math.hypot(a[0] - b2[0], a[1] - b2[1]) > 0.25) ty = near(Math.atan2(a[0] - b2[0], a[1] - b2[1])); }
+
           setSeg(cur, n, e);
           mix = mixAt(n, e);
           if (ms > mv.T - 900) tf = baseFov();   // l'angle se rouvre pendant l'atterrissage
