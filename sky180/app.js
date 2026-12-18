@@ -947,6 +947,26 @@
   // puis le film 3D fait s'envoler les étages du dessus et laisse le plateau de l'étage.
   const deepLoad = document.createElement('div'); deepLoad.className = 'deep-load'; deepLoad.setAttribute('aria-hidden', 'true');
   deepLoad.innerHTML = '<i></i>'; $('#app').appendChild(deepLoad);
+  // 18/12 (Ridel : « tu traces un trait à la limite de l'étage choisi, c'est cet étage seul qui se zoome ») : voile sombre autour de l'étage + deux traits cuivre à ses limites
+  let focusEl = null;
+  const polysOf = (f) => [...f.el.querySelectorAll('polygon')].map((pl) => (pl.getAttribute('points') || '').trim().split(/\s+/).map((q) => q.split(',').map(Number)).filter((q) => q.length === 2 && !q.some(isNaN))).filter((P) => P.length >= 3);
+  const bandPts = (f) => polysOf(f).flat();
+  function floorFocusRect(f) {
+    const P = bandPts(f); if (P.length < 3) return floorCrop(f.n, 430);
+    const xs = P.map((q) => q[0]), ys = P.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const fr = frameRect(), w = (x1 - x0) * 1.9, h = w * fr.h / fr.w, cy = (y0 + y1) / 2;
+    return { x: (x0 + x1) / 2 - w / 2, y: cy - h / 2, w, h };
+  }
+  function focusFloor(f) {
+    clearFocus(); const P = bandPts(f); if (P.length < 3) return;
+    const svg = bands.ownerSVGElement || bands.parentNode, ys = P.map((q) => q[1]), xs = P.map((q) => q[0]);
+    const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'floor-focus'); g.style.pointerEvents = 'none';
+    const bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys), hole = `M${bx0} ${by0} H${bx1} V${by1} H${bx0} Z`;
+    const sc = document.createElementNS(NS, 'path'); sc.setAttribute('d', 'M-6000 -6000 H6000 V6000 H-6000 Z ' + hole); sc.setAttribute('fill-rule', 'evenodd'); sc.setAttribute('fill', 'rgba(6,4,8,.86)'); g.append(sc);
+    for (const y of [Math.min(...ys), Math.max(...ys)]) { const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', -6000); l.setAttribute('x2', 6000); l.setAttribute('y1', y); l.setAttribute('y2', y); l.setAttribute('stroke', '#ffd8a8'); l.setAttribute('stroke-width', 2); l.setAttribute('vector-effect', 'non-scaling-stroke'); l.setAttribute('opacity', .9); g.append(l); }
+    g.style.opacity = 0; g.style.transition = 'opacity .45s ease'; bands.appendChild(g); focusEl = g; requestAnimationFrame(() => { g.style.opacity = 1; });
+  }
+  function clearFocus() { if (focusEl) { focusEl.remove(); focusEl = null; } }
   async function enterFloor(f, k = null, direct = false) {
     if (state.busy) return;
     state.busy = true; state.floor = f.n;
@@ -968,14 +988,15 @@
       // 1) les lumières de l'étage s'allument, et la caméra commence déjà à s'approcher
       f.el.classList.add('lit'); SFX.lightOn();
       if (k) f.el.querySelector(`[data-k="${k}"]`)?.classList.add('hot');
+      // 18/12 (Ridel) : la tour reste telle quelle (pas de voile) ; seul le petit bandeau de l'étage s'allume et on zoome dessus
       await wait(reduce ? 0 : 420);
       // la caméra plonge sur l'étage choisi (pas sur l'immeuble entier) : l'étage allumé remplit l'écran
       // un seul mouvement continu (plongée + léger élan final) : pas de reprise ni d'arrêt au milieu
-      const t = fitRect(floorCrop(f.n, SMALL ? 560 : 430), frameRect());
+      const t = fitRect(floorFocusRect(f), frameRect());   // 18/12 : le cadre = l'étage cliqué seulement (largeur de l'étage), plus tout l'immeuble
       const zx = innerWidth / 2, zy = innerHeight / 2;
       const t2 = { s: t.s * 1.08, tx: zx - (zx - t.tx) * 1.08, ty: zy - (zy - t.ty) * 1.08 };
       setT(towerPlane, t2, reduce ? 0 : 2300, EASE_OPEN); currentTower = t;
-      await wait(reduce ? 0 : 1300);
+      await wait(reduce ? 0 : 1000);   // 18/12 (Ridel) : petit zoom net sur le bandeau (pas plein écran, sinon pixélisé), puis on entre directement
       await flDecoded;
     }
     // la vidéo est préchargée dès l'ouverture du site ; si le réseau est lent, on ne l'attend pas (fondu direct)
@@ -987,7 +1008,7 @@
     if (c && !reduce && clipOk) {
       played = await playClipFade(c.src, c.rate, 420, () => hide(towerLayer));
     }
-    f.el.classList.remove('lit');
+    f.el.classList.remove('lit'); clearFocus();
     f.el.querySelectorAll('.hot').forEach((p) => p.classList.remove('hot'));
     if (played) {
       atFrame(FL); FL.layer.style.opacity = 1; show(FL.layer); endClip();
@@ -1024,7 +1045,7 @@
       const dot = aptDots()[r.id] ? makeDot(AP, aptDots()[r.id], r.name, () => enterRoom(r), (DOTS.pt || []).includes(r.id) ? 'pt' : '') : null;
       return { label: r.name, dot, go: () => enterRoom(r) };
     });
-    AP.dots.classList.remove('labels');
+    AP.dots.classList.toggle('labels', !isPortrait());   // 18/12 (Ridel) : noms des pièces toujours affichés sur la maquette 3D (PC/tablette) ; sur téléphone ils se chevauchent, la liste des pièces sous la maquette les donne
     fillPanel({
       eyebrow: `Étage ${n} · SKY 180`, title: aptTitle(n, k),
       status: { text: av ? 'Disponible' : 'Déjà réservé · visite du modèle', av },
