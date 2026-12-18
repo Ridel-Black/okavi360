@@ -367,7 +367,7 @@
           if (!show[t]) continue;
           const nx = tr[t + 1] || null, pv = tr[t - 1] || [cur.x, cur.y];
           const hx = nx ? nx[0] - sp[0] : sp[0] - pv[0], hy = nx ? nx[1] - sp[1] : sp[1] - pv[1], last = t === tr.length - 1;
-          drawDisc([sp[0], sp[1], FLOORZ], (on ? 0.19 : 0.15) * (last ? 1.1 : 0.9), on ? 0.72 : 0.4, 0, M, Math.atan2(hy, hx) - Math.PI / 2);
+          drawDisc([sp[0], sp[1], FLOORZ], (on ? 0.14 : 0.105) * (last ? 1.1 : 0.9), on ? 0.55 : 0.24, 0, M, Math.atan2(hy, hx) - Math.PI / 2);
           { const v = [sp[0] - pos[0], sp[1] - pos[1], FLOORZ - pos[2]], z = v[0] * B.f[0] + v[1] * B.f[1] + v[2] * B.f[2];
             if (z > 0.1) stepsScr.push({ to: n.id, x: rc.left + (1 + (v[0] * B.r[0] + v[1] * B.r[1] + v[2] * B.r[2]) / (z * tq * aq)) * rc.width / 2, y: rc.top + (1 - (v[0] * B.u[0] + v[1] * B.u[1] + v[2] * B.u[2]) / (z * tq)) * rc.height / 2 }); }
         }
@@ -414,6 +414,10 @@
           if (ang < 16 * D2R && ang < best) { best = ang; target = n; }
         }
       }
+    }
+    if (!target && hit) {   // 18/12 (Ridel) : « tu cliques où tu veux au sol, ça avance » → le point visitable le plus proche, on y marche par les points intermédiaires
+      let bd = 1.8;
+      for (const n of nodes) { if (n === cur || !String(n.id).startsWith('a_')) continue; const dd = Math.hypot(n.x - hit[0], n.y - hit[1]); if (dd < bd && route(cur, n)) { bd = dd; target = n; } }
     }
     return { hit, target };
   }
@@ -526,7 +530,7 @@
     if (!pts.size) { drag = null; cv.classList.remove('drag'); }
     if (wasDown && moved < 8 && performance.now() - down.t < 600 && e.type === 'pointerup') {
       const h = pick(e.clientX, e.clientY);
-      if (h?.target) goNode(h.target);
+      if (h?.target) { if (cur.nb.has(h.target.i)) goNode(h.target); else { const r = route(cur, h.target); if (r) walkPath(r); } }
     }
     down = null;
   };
@@ -644,7 +648,7 @@
   // chaque vue se fond dans la suivante au moment où l'on passe dessus.
   async function walkPath(path, endYaw = null) {
     if (busy || path.length < 2) return;
-    busy = true; hover = null; cv.classList.add('moving');
+    busy = true; hover = null; cv.classList.add('moving'); tp = -10 * D2R;
     try { await Promise.all(path.map((n) => load(n))); } catch { busy = false; cv.classList.remove('moving'); return; }
     const segL = [], acc = [0];
     for (let i = 1; i < path.length; i++) { segL.push(Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y)); acc.push(acc[i - 1] + segL[i - 1]); }
