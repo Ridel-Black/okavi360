@@ -359,7 +359,7 @@
         // 16/12 (Ridel) : le pas doit être « collé » au sol : s'il touche un meuble (centre ou bords), on ne le dessine pas
         // 17/12 soir (Ridel : « toutes les pièces doivent être visitables au pas ») : si AUCUN pas d'un passage n'est visible
         // (seuil de porte étroit, petite salle d'eau), on montre quand même ceux dont le centre est sur le sol visible
-        const vis = (sp, c) => { const dist = Math.hypot(sp[0] - pos[0], sp[1] - pos[1]); return dist <= 8 && dist >= (c ? 0.7 : 1.0) && (!cur.dm || floorFree(sp[0], sp[1], c)); };
+        const vis = (sp, c) => { const dist = Math.hypot(sp[0] - pos[0], sp[1] - pos[1]); return dist <= 8 && dist >= (c ? 0.45 : 0.6) && (!cur.dm || floorFree(sp[0], sp[1], c)); };
         let show = tr.map((sp) => vis(sp, false));
         if (!show.some(Boolean)) show = tr.map((sp) => vis(sp, true));
         for (let t = 0; t < tr.length; t++) {
@@ -458,8 +458,8 @@
     // en marchant, on regarde devant soi (vers où l'on va), puis on se tourne vers le plus beau plan à l'arrivée
     // 17/12 nuit (Ridel : « quand je clique sur un pas, ça ne doit pas tourner ») : le regard ne bouge PAS pendant le pas.
     // Seule exception : la pièce visée est franchement sur le côté ou derrière (> 70°) → un seul quart de tour doux vers elle.
-    { const dY = Math.atan2(to[0] - from[0], to[1] - from[1]); let dd = dY - yaw; dd = Math.atan2(Math.sin(dd), Math.cos(dd));
-      if (Math.abs(dd) > 70 * D2R && Math.hypot(to[0] - from[0], to[1] - from[1]) > 0.3) ty = near(dY); else ty = yaw; }
+    // 18/12 (Ridel) : aucune rotation, aucun zoom ; le regard revient doucement à hauteur d'homme (droit devant, -4°) pendant qu'on avance
+    ty = yaw; tp = -10 * D2R;
     if (opts.yaw != null) { ty = opts.yaw * D2R; }
     if (opts.face) { ty = near(endYaw * D2R); turned = true; }   // pas d'entrée : le regard reste sur le séjour du début à la fin
     if (!isNear || reduce) {
@@ -610,7 +610,7 @@
     const n = opts.node ? nodes.find((m) => m.id === opts.node) : nodeForRoom(roomId);
     await load(n);
     cur = n; nxt = null; mix = 0; pos = [...n.p];
-    yaw = ty = (opts.yaw ?? bestYaw(n)) * D2R; pitch = tp = (opts.pitch ?? n.pitch0 ?? (String(n.id).startsWith('a_') ? -14 : -4)) * D2R; vy = vp = 0;   // pitch0 : cadrage de la photo du promoteur (17/12) ; appartement : pièces petites, les pas verts proches doivent rester à l'écran
+    yaw = ty = (opts.yaw ?? bestYaw(n)) * D2R; pitch = tp = (opts.pitch ?? n.pitch0 ?? (-10)) * D2R; vy = vp = 0;   // pitch0 : cadrage de la photo du promoteur (17/12) ; appartement : pièces petites, les pas verts proches doivent rester à l'écran
     tf = baseFov(); fov = opts.fov ?? (reduce ? tf : tf * 0.8);  // opts.fov : reprendre exactement le cadre d'un clip vidéo
     live = true; cv.classList.add('on'); size(); dirty = true; draw();
     preloadAround(n); sharpen(n);
