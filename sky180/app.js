@@ -254,8 +254,16 @@
   function frameRect() {
     const vw = innerWidth, vh = innerHeight;
     if (isPortrait()) {
-      const w = vw * 1.42, h = w * IH / IW;
-      return { x: (vw - w) / 2, y: Math.max(70, vh * 0.28 - h / 2), w, h };
+      let w = vw * 1.42, h = w * IH / IW, y = Math.max(70, vh * 0.28 - h / 2);
+      // 21/12 (audit Safari iPhone) : écran court (barres de Safari) → la fiche du bas (54 % de l'écran) cachait les points
+      // Entrée, Salon, Cuisine… Les points occupent 18 %–83 % de la hauteur de l'image : on remonte l'image, puis on la
+      // réduit si besoin, pour que tous restent entre l'en-tête (64 px) et le haut de la fiche.
+      const pTop = vh * 0.46 - 12, bas = pTop - 20;
+      if (y + 0.83 * h > bas) {
+        y = bas - 0.83 * h;
+        if (y + 0.18 * h < 64) { h = (bas - 64) / 0.65; w = h * IW / IH; y = 64 - 0.18 * h; }
+      }
+      return { x: (vw - w) / 2, y, w, h };
     }
     const s = Math.max(vw / IW, vh / IH);
     return { x: (vw - IW * s) / 2, y: (vh - IH * s) / 2, w: IW * s, h: IH * s };
