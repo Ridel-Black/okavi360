@@ -626,7 +626,14 @@
     load(n).catch(() => {});
     if (HDSUF && HDOK(n) && !window.SKY_SLOW) fetch(BASE + n.id + HDSUF + '.jpg').catch(() => {});   // réseau lent : la HD viendra dans la pièce
   }
-  function stop() { live = false; cv.classList.remove('on'); hover = null; }
+  // 22/12 : en sortant, on rend la mémoire graphique (vue 8K + vues voisines) avant que la tour revienne,
+  // sinon les téléphones à peu de mémoire saccadent et pixellisent au retour à la tour
+  function stop() {
+    live = false; cv.classList.remove('on'); hover = null;
+    hdJob++; if (hd && !lost) gl.deleteTexture(hd.tex); hd = null;
+    if (!lost) for (const n of nodes) if (n.tex && n !== cur) { gl.deleteTexture(n.tex); gl.deleteBuffer(n.vbo); n.tex = n.vbo = null; n.dm = null; n.ready = null; }
+    cv.width = cv.height = 1;   // rend aussi le tampon d'image du canevas (open() remet la bonne taille)
+  }
   // Chemin le plus court d'un point à l'autre en passant par les points reliés (Dijkstra sur les distances)
   function route(a, b) {
     const dist = new Map([[a.i, 0]]), prev = new Map(), todo = new Set([a.i]);
