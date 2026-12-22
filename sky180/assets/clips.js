@@ -10,5 +10,5 @@ window.SKY_CLIPS = {
   doorin: { src: 'assets/clips/doorin.mp4' },
   doorin104: { src: 'assets/clips/doorin104.mp4?v=1218b' },
   film: { src: 'assets/film/fpv.mp4?v=1211', small: 'assets/film/fpv_720.mp4?v=1211', low: 'assets/film/fpv_480.mp4?v=1211', tiny: 'assets/film/fpv_360.mp4?v=1211', poster: 'assets/film/fpv_poster.jpg' },
-  film104: { src: 'assets/film/fpv104.mp4?v=1217p', small: 'assets/film/fpv104_720.mp4?v=1217p', low: 'assets/film/fpv104_480.mp4?v=1217p', tiny: 'assets/film/fpv104_360.mp4?v=1217p', poster: 'assets/film/fpv104_poster.jpg?v=1217p' },
+  film104: { src: 'assets/film/fpv104.mp4?v=1222f', small: 'assets/film/fpv104_720.mp4?v=1222f', low: 'assets/film/fpv104_480.mp4?v=1222f', tiny: 'assets/film/fpv104_360.mp4?v=1222f', poster: 'assets/film/fpv104_poster.jpg?v=1222f' },
 };
