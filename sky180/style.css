@@ -731,3 +731,6 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
 .lite .glass, .lite .lens, .lite .floor-arrow span, .lite #panel { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 .lite .glass { background: rgba(27, 20, 16, 0.88); }
 .lite .lens { background: rgba(255, 244, 236, 0.1); }
+
+.di-credit { margin: 10px 0 0; font-size: 10px; line-height: 1.4; opacity: .5; text-align: center; }
+.di-credit a { color: inherit; }
