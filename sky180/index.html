@@ -21,7 +21,7 @@
 <link rel="preload" href="assets/fonts/Gambarino-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Switzer-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
-<link rel="stylesheet" href="style.css?v=o12230930">
+<link rel="stylesheet" href="style.css?v=o12230945">
 </head>
 <body>
 <div id="app" data-view="tower" data-mode="night" data-side="a" data-clean="1">
@@ -192,7 +192,9 @@
   <!-- mode vidéo : film drone FPV de l'appartement (vidéo plate) -->
   <div id="film" aria-hidden="true">
     <video id="filmVid" playsinline preload="none"></video>
+    <p class="film-credit" id="filmCredit" hidden>Musique : « Dreamer », Kevin MacLeod (<a href="https://incompetech.com" target="_blank" rel="noopener">incompetech.com</a>), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>
     <div class="film-ui">
+      <button type="button" class="glass pill-btn" id="filmSound" aria-pressed="true">Son activé</button>
       <button type="button" class="glass pill-btn" id="filmVR">Plein écran · casque VR</button>
       <button type="button" class="glass pill-btn" id="filmClose">Fermer</button>
     </div>
@@ -211,13 +213,13 @@
   document.body.appendChild(d);
 })();
 </script>
-<script src="assets/dots.js?v=o12230930"></script>
-<script src="assets/spin.js?v=o12230930"></script>
-<script src="assets/clips.js?v=o12230930"></script>
-<script src="assets/nodes/nodes.js?v=o12230930"></script>
-<script src="assets/promo/promo.js?v=o12230930"></script>
-<script src="promo.js?v=o12230930"></script>
-<script src="walk3d.js?v=o12230930"></script>
-<script src="app.js?v=o12230930"></script>
+<script src="assets/dots.js?v=o12230945"></script>
+<script src="assets/spin.js?v=o12230945"></script>
+<script src="assets/clips.js?v=o12230945"></script>
+<script src="assets/nodes/nodes.js?v=o12230945"></script>
+<script src="assets/promo/promo.js?v=o12230945"></script>
+<script src="promo.js?v=o12230945"></script>
+<script src="walk3d.js?v=o12230945"></script>
+<script src="app.js?v=o12230945"></script>
 </body>
 </html>

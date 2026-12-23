@@ -1593,8 +1593,8 @@
   const filmWake = () => { film.classList.remove('idle'); clearTimeout(filmIdle); filmIdle = setTimeout(() => film.classList.add('idle'), 2200); };
   // Comme sur les réseaux sociaux : on démarre tout de suite dans la qualité adaptée à la connexion, un rond de
   // chargement s'affiche si la vidéo attend le réseau, et si elle s'arrête plus d'un instant on passe tout seul à la
-  // version plus légère, au même endroit du film (1080p → 720p → 480p). Le film n'a pas de son : il reste muet,
-  // ce qui permet à l'iPhone de le lancer sans condition.
+  // version plus légère, au même endroit du film (1080p → 720p → 480p). 23/12 (Ridel) : musique douce ; le film part avec
+  // le son (on vient de toucher le bouton), et si le téléphone le refuse il démarre quand même, muet.
   const filmLoad = document.createElement('div'); filmLoad.className = 'film-load'; filmLoad.setAttribute('aria-hidden', 'true');
   filmLoad.innerHTML = '<i></i><span>Chargement du film…</span>'; film.appendChild(filmLoad);
   const filmSrcs = () => { const c = filmClip(); return [c.src, c.small || c.src, c.low || c.small || c.src, c.tiny || c.low || c.small || c.src]; };
@@ -1604,7 +1604,13 @@
     if (filmVid.dataset.src !== s) { filmVid.src = s; filmVid.dataset.src = s; }
     if (at > 0) { const go = () => { try { filmVid.currentTime = at; } catch {} }; filmVid.readyState >= 1 ? go() : filmVid.addEventListener('loadedmetadata', go, { once: true }); }
   }
-  const filmPlay = () => filmVid.play().catch(() => {});
+  const filmSound = $('#filmSound'); let filmMute = false;
+  const filmSon = () => { const on = !filmVid.muted; filmSound.textContent = on ? 'Son activé' : 'Son coupé'; filmSound.setAttribute('aria-pressed', on); };
+  const filmPlay = () => filmVid.play().catch((e) => {
+    if (e?.name !== 'NotAllowedError' || filmVid.muted) return;
+    filmVid.muted = true; filmSon(); filmVid.play().catch(() => {});
+  });
+  filmSound.addEventListener('click', () => { filmMute = !filmVid.muted; filmVid.muted = filmMute; filmSon(); filmWake(); if (filmVid.paused) filmPlay(); });
   function openFilm() {
     const c = filmClip(); if (!c) return;
     // qualité de départ selon le débit connu (Chrome) ou l'écran (Safari/iPhone : débit inconnu) ; un téléphone n'a pas
@@ -1612,7 +1618,8 @@
     const dl = navigator.connection?.downlink, phone = Math.min(screen.width, screen.height) < 700;
     const want = slowNet || navigator.connection?.saveData ? 3 : dl ? (phone ? (dl >= 1.4 ? 2 : 3) : dl >= 10 ? 0 : dl >= 2.5 ? 1 : 2) : (phone ? 2 : 1);
     filmPlayed = false; clearTimeout(filmStall);
-    filmVid.muted = true; filmVid.preload = 'auto';
+    const son = c === CLIPS.film104; filmVid.muted = !son || filmMute; filmVid.preload = 'auto';
+    filmSound.hidden = $('#filmCredit').hidden = !son; filmSon();
     const tier = Math.max(want, filmFloor);
     if (c.poster) filmVid.poster = tier >= 3 ? c.poster.replace('.jpg', '_360.jpg') : c.poster;   // image d'attente au poids du film
     // réseau lent : le film prend tout le débit, la tour (pas encore utile) reprendra son téléchargement à la fermeture

@@ -584,7 +584,12 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
 #film.on { opacity: 1; pointer-events: auto; }
 #film video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 #film .film-ui { position: absolute; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; gap: 8px; transition: opacity .5s ease; }
-#film.idle .film-ui { opacity: 0; }
+#film.idle .film-ui, #film.idle .film-credit { opacity: 0; }
+#film .film-ui [hidden], #film .film-credit[hidden] { display: none; }
+#film .film-credit { position: absolute; left: 20px; bottom: calc(26px + env(safe-area-inset-bottom)); margin: 0; max-width: calc(100% - 40px); font-size: 10.5px; line-height: 1.4; color: rgba(255,255,255,.62); transition: opacity .5s ease; }
+#film .film-credit a { color: inherit; }
+@media (max-width: 900px) { #film .film-credit { bottom: calc(72px + env(safe-area-inset-bottom)); } }
+@media (max-width: 520px) { #film .film-ui { left: 12px; right: 12px; justify-content: center; gap: 6px; } #film .film-ui .pill-btn { padding: 8px 11px; font-size: 9.5px; letter-spacing: .06em; white-space: nowrap; } #film .film-credit { left: 12px; right: 12px; text-align: center; max-width: none; } }
 #film.idle { cursor: none; }
 /* rond de chargement du film : n'apparaît qu'après un court instant (pas de clignotement) */
 #film .film-load { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; pointer-events: none; opacity: 0; transition: opacity .25s ease; color: var(--ink-dim); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
