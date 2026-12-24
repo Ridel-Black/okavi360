@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<script src="sky180/langue.js?v=o12241115"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Okavi 360 · Visites virtuelles immobilières</title>
 <meta name="description" content="Okavi 360 fait visiter vos immeubles et vos appartements en ligne, avant même la fin des travaux : tour interactive, maquette 3D des étages, visite à 360° et film en drone.">
@@ -40,10 +41,13 @@
   .card .n { font-family: var(--serif); font-size: 40px; color: var(--copper); line-height: 1; }
   .card.txt div { padding: 26px 24px; }
   footer { padding: 34px clamp(20px, 4vw, 44px) calc(34px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--faint); letter-spacing: .06em; }
+  .lang { position: absolute; z-index: 2; top: clamp(20px, 4vw, 44px); right: clamp(20px, 4vw, 44px); width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(239,203,178,.45); font-size: 13px; }
+  .lang b { font-weight: 600; letter-spacing: .06em; } .lang select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; } .lang:focus-within { outline: 2px solid var(--copper-hi); outline-offset: 2px; }
 </style>
 </head>
 <body>
   <header class="hero">
+    <span class="lang" data-langue></span>
     <div class="logo">Okavi <span>360</span><small>Visites virtuelles immobilières</small></div>
     <div>
       <h1>Faites visiter vos appartements avant même qu'ils existent.</h1>

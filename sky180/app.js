@@ -25,7 +25,7 @@
   // et 3 Mo de vidéo qui retardaient l'image de l'étage sur un réseau lent) : la tour plonge puis se fond dans la maquette.
   if (SMALL) delete CLIPS.floor;
   const WA_NUMBER = ''; // numéro WhatsApp du promoteur, ex. 243XXXXXXXXX
-  const waLink = (t) => `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(t)}`;
+  const waLink = (t) => `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(window.traduire ? window.traduire(t) : t)}`;
 
   const TYPES = {
     1: { name: '1 chambre', beds: 1, baths: '1', sf: '89,03' },
