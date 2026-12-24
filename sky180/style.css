@@ -537,6 +537,7 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
 @media (max-width: 760px) {
   .door-info { left: 12px; right: 12px; top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); width: auto; padding: 18px; transform: translateY(24px); }
   .door-info.on { transform: none; }
+  .door-info.on ~ .door-ui { visibility: hidden; } /* sinon « Son » et « Passer » transparaissent sous la fiche */
   .door-info .p-title { font-size: 26px; margin: 2px 0 6px; }
   .door-info .p-price { margin: 10px 0 4px; }
   .di-rooms { margin-bottom: 12px; font-size: 11px; }
