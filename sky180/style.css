@@ -751,3 +751,25 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
   .b-name { font-size: 23px; letter-spacing: .1em; }
 }
 @media (max-width: 370px) { .b-name { font-size: 19px; letter-spacing: .06em; } .nav .cta { padding: 0 9px; font-size: 9px; } }
+/* arabe : lettres attachées (aucun espacement), textes un peu plus grands, fiches de droite à gauche.
+   Les commandes de la visite 3D gardent leur place, comme sur les photos d'aide. */
+html:lang(ar) :not(.b-name) { letter-spacing: 0 !important; }
+html:lang(ar) body * { font-style: normal; }
+html:lang(ar) :is(#panel, #doorInfo, #legend, #floorTag, #hint, .disclaimer, .toast, .cv-txt, .okv-sign, #miniPlan) { direction: rtl; }
+html:lang(ar) :is(#panel, #doorInfo) { text-align: right; }
+html:lang(ar) .p-rooms button { text-align: right; font-size: 14px; }
+html:lang(ar) .p-rooms button small { margin-left: 0; margin-right: 6px; font-size: 12px; }
+html:lang(ar) .p-rooms button::after { content: "←"; margin-left: 0; margin-right: auto; }
+html:lang(ar) .p-rooms button:hover::after { transform: translateX(-4px); }
+html:lang(ar) :is(h1, h2, h3) { line-height: 1.35; }
+html:lang(ar) .p-specs div + div { padding-left: 0; padding-right: 12px; border-left: 0; border-right: 1px solid var(--line); }
+html:lang(ar) .p-specs strong { direction: ltr; text-align: right; }
+html:lang(ar) :is(.p-specs span, .p-price span, .p-eyebrow, .p-status, .ft-label, .ft-spec, .cv-go em, .cv-stats > span) { font-size: 12px; }
+html:lang(ar) :is(.btn, .di-more .btn, .mode button, .nav .cta) { font-size: 12.5px; }
+html:lang(ar) .legend .lt em { font-size: 11px; }
+html:lang(ar) .legend .lt em b { font-size: 14px; }
+html:lang(ar) :is(.dl, .lab, .di-credit, .disclaimer, .okv-sign, .rb-chips button) { font-size: 12px; }
+@media (max-width: 760px) { html:lang(ar) .mode button { font-size: 0; } html:lang(ar) .disclaimer { font-size: 9.5px; } html:lang(ar) .cv-stats > span { font-size: 11px; } html:lang(ar) .okv-sign { font-size: 10.5px; } }
+html:lang(ar) :is(.promo-tabs, .promo-grid, .promo-cap, .promo-hint) { direction: rtl; }
+html:lang(ar) .promo-sec h3 { text-align: right; }
+html:lang(ar) .promo-grid { scrollbar-width: none; }
