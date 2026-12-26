@@ -267,7 +267,8 @@ img { display: block; user-select: none; -webkit-user-drag: none; }
 
 /* ---------- barre de pièce ---------- */
 .room-bar { position: absolute; left: 30px; right: 30px; bottom: 28px; z-index: 15; display: flex; align-items: center; gap: 20px; opacity: 0; transform: translateY(16px); pointer-events: none; transition: opacity .45s var(--ease-out), transform .45s var(--ease-out); }
-.room-bar.on { opacity: 1; transform: none; pointer-events: auto; }
+.room-bar.on { opacity: 1; transform: none; }
+.room-bar.on button { pointer-events: auto; }   /* seuls les boutons prennent le clic : un pas vert visible entre deux boutons reste cliquable */
 .room-bar .btn { flex: none; }
 .rb-title { display: flex; flex-direction: column; gap: 3px; }
 .rb-title span { font-size: 10px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--copper-hi); text-shadow: 0 1px 8px rgba(0,0,0,.6); }
@@ -358,6 +359,7 @@ img { display: block; user-select: none; -webkit-user-drag: none; }
   .rb-title { order: -1; width: 100%; }
   .rb-title strong { font-size: 26px; }
   .rb-chips { margin-left: 0; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .room-bar.on .rb-chips { pointer-events: auto; }   /* téléphone : la rangée se fait glisser au doigt */
   .rb-chips button { white-space: nowrap; }
   .door-caption strong { font-size: 32px; }
   .hs .lab { font-size: 8.5px; letter-spacing: .12em; }
