@@ -628,12 +628,19 @@
     preloadAround(n); sharpen(n);
   }
   // à appeler un peu avant d'entrer (pendant le film de la porte) : la version fine est déjà téléchargée à l'arrivée
+  let hdRun = null, hdLater = null;   // version fine en cours de téléchargement d'avance (cède la place au film, reprend après)
   function warm(roomId) {
     const n = nodeForRoom(roomId);
     if (!n) return;
     load(n).catch(() => {});
-    if (HDSUF && HDOK(n) && !window.SKY_SLOW) fetch(BASE + n.id + HDSUF + '.jpg').catch(() => {});   // réseau lent : la HD viendra dans la pièce
+    if (HDSUF && HDOK(n) && !window.SKY_SLOW) warmHd(n.id);   // réseau lent : la HD viendra dans la pièce
   }
+  function warmHd(id) {
+    const stop = window.AbortController ? new AbortController() : null, run = { id, stop }; hdRun = run;
+    fetch(BASE + id + HDSUF + '.jpg', stop ? { signal: stop.signal } : {}).then((r) => r.blob()).catch(() => {}).then(() => { if (hdRun === run) hdRun = null; });
+  }
+  function pauseWarm() { if (hdRun?.stop) { hdLater = hdRun.id; hdRun.stop.abort(); } }
+  function resumeWarm() { const id = hdLater; hdLater = null; if (id) warmHd(id); }
   // 22/12 : en sortant, on rend la mémoire graphique (vue 8K + vues voisines) avant que la tour revienne,
   // sinon les téléphones à peu de mémoire saccadent et pixellisent au retour à la tour
   function stop() {
@@ -751,7 +758,7 @@
     return jumpTo(n, bestYaw(n));
   }
   window.SkyWalk = {
-    canvas: cv, open, stop, goRoom, has, warm, get tier() { return HDSUF || 'base'; },
+    canvas: cv, open, stop, goRoom, has, warm, pauseWarm, resumeWarm, get tier() { return HDSUF || 'base'; },
     // photo de la vue actuelle (fondu vers une pièce 360) : rendu et copie dans la même tâche, sinon l'image est vide
     snap(ctx, w, h) { if (!live || !cur?.tex || lost) return false; dirty = true; draw(); ctx.drawImage(cv, 0, 0, w, h); return true; },
     set onArrive(f) { onArrive = f; },

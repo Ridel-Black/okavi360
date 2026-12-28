@@ -673,12 +673,20 @@
     } catch (e) {}
   }
   const blobs = new Map();
-  const warmDone = new Set();
+  const warmDone = new Set(), warmRun = new Map();
   const warm = (src) => {
     if (!src || reduce) return null;
-    if (!blobs.has(src)) blobs.set(src, fetch(src).then((r) => r.blob()).then((b) => { warmDone.add(src); return URL.createObjectURL(b); }).catch(() => src));
+    if (!blobs.has(src)) {
+      const stop = window.AbortController ? new AbortController() : null; warmRun.set(src, stop);
+      blobs.set(src, fetch(src, stop ? { signal: stop.signal } : {}).then((r) => r.blob()).then((b) => { warmRun.delete(src); warmDone.add(src); return URL.createObjectURL(b); })
+        .catch(() => { if (warmRun.get(src) === stop) warmRun.delete(src); if (stop?.signal.aborted) blobs.delete(src); return src; }));
+    }
     return blobs.get(src);
   };
+  // 28/12 : pendant le film, tout le débit est pour lui : les téléchargements d'avance s'arrêtent et reprennent à la fermeture
+  const warmLater = new Set();
+  const pauseWarm = () => { for (const [src, stop] of [...warmRun]) if (stop) { warmLater.add(src); stop.abort(); } window.SkyWalk?.pauseWarm?.(); };
+  const resumeWarm = () => { const l = [...warmLater]; warmLater.clear(); l.forEach((src) => warm(src)); window.SkyWalk?.resumeWarm?.(); };
   // vidéo de passage pas encore téléchargée : on l'attend un court instant, sinon on passe par un fondu (jamais
   // d'écran figé pendant qu'une vidéo se télécharge sur un réseau lent)
   const clipUrl = async (src, ms = 1500) => (warmDone.has(src) ? warm(src) : Promise.race([warm(src), wait(ms).then(() => null)]));
@@ -1624,6 +1632,7 @@
     if (c.poster) filmVid.poster = tier >= 3 ? c.poster.replace('.jpg', '_360.jpg') : c.poster;   // image d'attente au poids du film
     // réseau lent : le film prend tout le débit, la tour (pas encore utile) reprendra son téléchargement à la fermeture
     if (tier >= 2) pauseTower();
+    pauseWarm();
     setFilmSrc(tier);
     try { filmVid.currentTime = 0; } catch {}
     film.classList.add('on', 'loading'); film.setAttribute('aria-hidden', 'false'); filmWake();
@@ -1634,7 +1643,7 @@
     filmVid.pause(); clearTimeout(filmIdle); clearTimeout(filmStall); film.classList.remove('on', 'idle', 'loading'); film.setAttribute('aria-hidden', 'true');
     // on arrête le téléchargement : le réseau reste libre pour la visite
     filmVid.removeAttribute('src'); filmVid.dataset.src = ''; filmVid.load();
-    resumeTower();
+    resumeTower(); resumeWarm();
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     return true;
   }
