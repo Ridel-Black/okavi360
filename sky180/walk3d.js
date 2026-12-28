@@ -287,6 +287,14 @@
       const ds = [];
       for (let k = -3; k <= 3; k++) { const an = yaw + k * 4 * D2R; ds.push(depthAt(a, Math.sin(an) * Math.cos(pitch), Math.cos(an) * Math.cos(pitch), Math.sin(pitch))); }
       ds.sort((x, y) => x - y); D = ds[3];
+      // ville au loin à hauteur d'horizon : c'est elle qui sert de repère, pas le parapet (sinon elle grossit puis rétrécit à chaque pas)
+      // (décidé une fois au départ du pas : tourner la tête en marchant ne fait pas sauter l'image)
+      if (seg.loin == null) {
+        let n = 0;
+        if (Math.abs(pitch) < fov * D2R * 0.4) for (let k = -3; k <= 3; k++) { const an = yaw + k * 5 * D2R; if (depthAt(a, Math.sin(an) * 0.9994, Math.cos(an) * 0.9994, 0.035) > 22) n++; }
+        seg.loin = n >= 5;
+      }
+      if (seg.loin) D = 25;
     }
     D = Math.min(25, Math.max(D, Lf + 0.9));
     const sa = Math.min(SEG_A, SEG_MAX / L);
