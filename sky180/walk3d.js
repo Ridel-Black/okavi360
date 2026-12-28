@@ -11,6 +11,8 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const nodes = DATA.nodes.map((n, i) => ({ ...n, i, p: [n.x, n.y, n.z], nb: new Set(), tex: null, vbo: null, dm: null, ready: null }));
   for (const [a, b] of DATA.links) { nodes[a].nb.add(b); nodes[b].nb.add(a); }
+  // point réservé au bouton de la pièce (cadrage du promoteur, trop près d'un mur) : on en repart à pied, on n'y va jamais à pied
+  for (const b of nodes) if (b.bouton) for (const n of nodes) n.nb.delete(b.i);
   // où poser le pas vert vers un point, vu d'un autre : sur du sol libre et visible (jamais sur une table ou un fauteuil) ; sinon au point lui-même
   const SPOTS = DATA.spots || {};
   const spot = (from, n) => SPOTS[from.i + '>' + n.i] || [n.x, n.y];
