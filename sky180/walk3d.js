@@ -96,8 +96,18 @@
 
   // ---------- chargement d'un point : image 360 + profondeur
   const DW = 512, DH = 256, LOG400 = Math.log(400);
-  async function bitmap(url) {
-    const b = await (await fetch(url)).blob();
+  // 28/12 : chaque téléchargement peut être arrêté : quand on touche un pas, l'image visée passe avant tout le reste
+  const arret = () => (window.AbortController ? new AbortController() : null);
+  const fichier = async (url, stop) => { const r = await fetch(url, stop ? { signal: stop.signal } : {}); if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); };   // réponse d'erreur : jamais prise pour une image
+  // les deux fichiers d'un point (image + profondeur), demandés une seule fois : d'avance pour les autres pièces, ou au moment d'y aller
+  function fichiers(n) {
+    if (n.fic && (n.fic.fini || !n.fic.stop?.signal.aborted)) return n.fic;   // fichiers complets : gardés même si l'attente a été annulée
+    const stop = arret(), f = { stop, fini: false }; n.fic = f;
+    f.p = Promise.all([fichier(BASE + n.id + '.jpg', stop), fichier(BASE + n.id + '_d.png', stop)])
+      .then((r) => { f.fini = true; return r; }, (e) => { if (n.fic === f) n.fic = null; throw e; });
+    return f;
+  }
+  async function decode(b) {
     if (typeof createImageBitmap !== 'function') { // vieux Safari : image classique
       const u = URL.createObjectURL(b), im = new Image(); im.src = u;
       try { await (im.decode ? Promise.race([im.decode(), new Promise((r) => setTimeout(r, 2500))]) : new Promise((r, j) => { im.onload = r; im.onerror = j; })); }
@@ -115,8 +125,15 @@
   }
   function load(n) {
     if (n.ready) return n.ready;
-    n.ready = (async () => {
-      const [img, dimg] = await Promise.all([bitmap(BASE + n.id + '.jpg'), bitmap(BASE + n.id + '_d.png')]);
+    const f = fichiers(n), stop = n.stop = f.fini ? arret() : f.stop;   // n.stop : non nul tant qu'on peut encore annuler ce point
+    const p = (async () => {
+      const [fi, fd] = await f.p;
+      // un voisin arrivé pendant qu'on marche attend la fin du pas pour être décodé (sinon la marche saccade)
+      while ((busy || (performance.now() < settleUntil && Math.abs(ty - yaw) > 0.03)) && n !== cur && !vise.includes(n) && !stop?.signal.aborted) await new Promise((r) => setTimeout(r, 50));
+      if (stop?.signal.aborted) throw new Error('annulé');
+      if (n.stop === stop) n.stop = null;
+      if (n.fic === f) n.fic = null;   // rendus avant le décodage : un fichier illisible sera redemandé, jamais repris
+      const [img, dimg] = await Promise.all([decode(fi), decode(fd)]);
       // profondeur
       const c = document.createElement('canvas'); c.width = DW; c.height = DH;
       const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(dimg, 0, 0, DW, DH);
@@ -152,8 +169,8 @@
       for (const [a, b] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
       img.close?.(); dimg.close?.();
       return n;
-    })().catch((e) => { n.ready = null; throw e; });
-    return n.ready;
+    })().catch((e) => { if (n.ready === p) n.ready = n.stop = null; throw e; });   // un point annulé puis redemandé garde sa nouvelle demande
+    return (n.ready = p);
   }
   function mkTex(src) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -163,14 +180,41 @@
     return t;
   }
   // remplace la vue actuelle par sa version fine, dès qu'on s'y arrête
-  let hdJob = 0;
+  let hdJob = 0, hdNet = null, preJob = 0, vise = [];   // hdNet : version fine en route ou gardée pour l'arrivée { id, stop, fini, p } ; vise : là où l'on va
+  function hdBlob(id) {
+    if (hdNet?.id === id) return hdNet.p;   // déjà en route (demandée devant la porte) : jamais deux fois le même fichier
+    hdStop();
+    const run = hdNet = { id, stop: arret(), fini: false };
+    run.p = fichier(BASE + id + HDSUF + '.jpg', run.stop).then((b) => { run.fini = true; return b; }, (e) => { if (hdNet === run) hdNet = null; throw e; });
+    return run.p;
+  }
+  function hdStop() { const r = hdNet; hdNet = null; if (r && !r.fini) r.stop?.abort(); }
+  // 28/12 : on part vers « but » (un point, ou tous ceux du chemin) : tout ce qui n'y sert pas libère le réseau
+  // (version fine de la vue qu'on quitte, voisins préchargés). Rien n'est perdu : c'est redemandé à l'arrivée.
+  function priorite(but) {
+    preJob++; hdJob++; vise = but;
+    const pret = but.length > 0 && but.every((n) => n.tex || (n.ready && !n.stop)), fin = but[but.length - 1];
+    if (hdNet && (hdNet.id !== fin?.id || (!pret && !hdNet.fini))) hdStop();
+    for (const n of nodes) {
+      // la vue actuelle n'est jamais annulée ; point visé déjà là : ses propres voisins peuvent finir d'arriver
+      if (!n.stop || n === cur || but.includes(n) || (pret && fin.nb.has(n.i))) continue;
+      const s = n.stop; n.stop = n.ready = null; s.abort();
+    }
+    for (const n of nodes) if (n.fic && !n.fic.fini && !n.stop && !n.ready && !but.includes(n)) { const s = n.fic.stop; if (s) { n.fic = null; s.abort(); } }   // pièces demandées d'avance
+  }
+  // l'image visée n'est pas arrivée (réseau coupé, visite quittée) : on reste où l'on est, et les téléchargements reprennent
+  function renonce() {
+    busy = false; cv.classList.remove('moving'); dirty = true;
+    if (live && cur) { preloadAround(cur); sharpen(cur); }
+  }
   async function sharpen(n) {
-    if (!HDSUF || !n || !HDOK(n) || hd?.n === n) return;
+    if (!live || !HDSUF || !n || !HDOK(n) || hd?.n === n) return;
     const job = ++hdJob;
     await new Promise((r) => setTimeout(r, 350));            // on laisse d'abord finir le mouvement
     if (job !== hdJob || cur !== n || busy) return;
     let img;
-    try { img = await bitmap(BASE + n.id + HDSUF + '.jpg'); } catch { return; }
+    try { img = await decode(await hdBlob(n.id)); } catch { return; }
+    if (hdNet?.id === n.id && hdNet.fini) hdNet = null;   // le fichier téléchargé est libéré
     if (job !== hdJob || cur !== n || busy || !n.tex) { img.close?.(); return; }
     await new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 400 }) : setTimeout(r, 0)));
     if (job !== hdJob || cur !== n || busy || !n.tex) { img.close?.(); return; }
@@ -268,6 +312,8 @@
     return smooth(0.5 - mixW, 0.5 + mixW, e);
   }
   let seg = null; // { a, b, lt, L, dv:[x,y,z], DC }
+  // pas qui franchissent un rideau ou une baie (salon → balcon, chambre 2 → balcon), dans les deux sens
+  const BAIE = new Set(['a_m20>a_m21', 'a_m21>a_balcon_n', 'a_m15>a_m16']);
   // Passage « propre » d'une pièce à l'autre (boutons de pièce) : chaque photo n'est montrée QUE depuis son propre point
   // de prise de vue (image exacte, aucune déformation possible) ; on avance par un zoom optique et la pièce d'arrivée
   // se fond par-dessus, déjà tournée dans le sens de la marche. { a, b, e } (e : 0 → 1)
@@ -292,11 +338,21 @@
       // ville au loin à hauteur d'horizon : c'est elle qui sert de repère, pas le parapet (sinon elle grossit puis rétrécit à chaque pas)
       // (décidé une fois au départ du pas : tourner la tête en marchant ne fait pas sauter l'image)
       if (seg.loin == null) {
-        let n = 0;
-        if (Math.abs(pitch) < fov * D2R * 0.4) for (let k = -3; k <= 3; k++) { const an = yaw + k * 5 * D2R; if (depthAt(a, Math.sin(an) * 0.9994, Math.cos(an) * 0.9994, 0.035) > 22) n++; }
-        seg.loin = n >= 5;
+        // rayons d'horizon (un tous les 5°, q de chaque côté du regard) qui voient la ville depuis le point m
+        const voit = (m, q) => { let n = 0; for (let k = -q; k <= q; k++) { const an = yaw + k * 5 * D2R; if (depthAt(m, Math.sin(an) * 0.9994, Math.cos(an) * 0.9994, 0.035) > 22) n++; } return n; };
+        // au passage du rideau, le tissu ou le cadre est tout contre nous et on le dépasse : il ne peut pas servir de repère
+        // (la ville grossissait puis rétrécissait d'un coup) → la ville suffit, même en partie visible, d'un côté ou de l'autre
+        const baie = BAIE.has(a.id + '>' + b.id) || BAIE.has(b.id + '>' + a.id);
+        seg.loin = Math.abs(pitch) < fov * D2R * 0.4 && (voit(a, 3) >= 5 || (baie && (voit(a, 9) >= 3 || (!!b.dm && voit(b, 9) >= 3))));
       }
       if (seg.loin) D = 25;
+      // marche continue, le regard tourne : le repère peut passer d'un coup du rideau au parapet (saut de 15 % en une image)
+      // → il glisse avec l'avancée, sans à-coup, quel que soit le nombre d'images par seconde
+      if (walking) {
+        const v = 1 / Math.max(D, Lf + 0.9);
+        seg.v = seg.v == null ? v : seg.v + (v - seg.v) * Math.min(1, Math.abs(lt - seg.vl) * 8);
+        seg.vl = lt; D = 1 / seg.v;
+      }
     }
     D = Math.min(25, Math.max(D, Lf + 0.9));
     const sa = Math.min(SEG_A, SEG_MAX / L);
@@ -439,7 +495,8 @@
   // Renvoie { T (ms), at(ms) → distance parcourue (m) }.
   function fpvMove(L, single = false) {
     let V = Math.max(0.8, Math.min(1.3, 0.75 + L * 0.1)) * (single ? 0.95 : 1);   // m/s : pas de marche naturel (Ridel 16/12)   // m/s : calme sur un pas, plus d'élan dans les longs passages (film FPV : 0,5 à 2,8 m/s)
-    let ta = 0.75, td = 0.95;                                                      // s : mise en route, ralenti d'arrivée
+    if (single) V = Math.max(0.8, Math.min(1.8, L / 0.975));   // 29/12 (Ridel : « ça traîne ») : un pas dure 1,6 s (2 à 2,4 s pour les plus longs), au lieu de 2,2 à 4 s
+    let ta = single ? 0.55 : 0.75, td = single ? 0.7 : 0.95;                                                      // s : mise en route, ralenti d'arrivée
     if (L < V * (ta + td) / 2) { const k = Math.sqrt(L / (V * (ta + td) / 2)); V *= k; ta *= Math.max(k, 0.8); td *= Math.max(k, 0.8); }
     const ramp = (V * (ta + td)) / 2, Tc = Math.max(0, (L - ramp) / V), T = ta + Tc + td;
     const S = (x) => x * x * x - (x * x * x * x) / 2;                                // ∫ smoothstep : 0 → 1/2
@@ -460,8 +517,10 @@
     // toucher un pas vert (point voisin) : on MARCHE vraiment dans la maison, en suivant les pas au sol (comme la démo).
     // boutons de pièce / points lointains : passage fluide en fondu (jumpTo).
     if (cur && !cur.nb.has(n.i)) return jumpTo(n, opts.yaw ?? null);
-    busy = true; hover = null; cv.classList.add('moving');
-    try { await load(n); } catch { busy = false; cv.classList.remove('moving'); return; }
+    busy = true; hover = null; cv.classList.add('moving'); priorite([n]);
+    try { await load(n); } catch { return renonce(); }
+    if (!live) return renonce();   // sorti de la visite pendant l'attente
+    preloadAround(n);              // pendant le pas, le réseau est libre : les vues suivantes arrivent déjà
     const isNear = cur && (cur.nb.has(n.i) || Math.hypot(n.x - cur.x, n.y - cur.y) < 2.2);
     const from = [...pos], to = [...n.p];
     // chemin : les pas au sol (contournent les meubles), à hauteur des yeux, puis le point d'arrivée
@@ -505,12 +564,28 @@
     }
     busy = false; cv.classList.remove('moving'); dirty = true;
     if (wantRoom) { const r = wantRoom; wantRoom = null; setTimeout(() => goRoom(r), 0); }
-    onArrive?.(n);
+    if (live) onArrive?.(n);   // sorti en plein pas : la barre des pièces ne revient pas sur la maquette
     trim(n); preloadAround(n); sharpen(n);
   }
   function preloadAround(n) {
+    if (!live) return;
+    const job = ++preJob;   // un nouveau départ (ou la sortie) arrête cette série
     const list = [...n.nb].map((k) => nodes[k]).sort((a, b) => Math.hypot(a.x - n.x, a.y - n.y) - Math.hypot(b.x - n.x, b.y - n.y)).slice(0, SMALL ? 2 : 4);
-    list.reduce((p, m) => p.then(() => load(m).catch(() => {})), Promise.resolve());
+    list.reduce((p, m) => p.then(() => (job === preJob ? load(m).catch(() => {}) : null)), Promise.resolve()).then(() => piecesDavance(n, job));
+  }
+  // 29/12 (Ridel : « d'une pièce à l'autre, ça traîne ») : une fois la vue actuelle nette et ses voisines là, les images des
+  // autres pièces de l'appartement arrivent d'avance, une à la fois (fichiers seulement, pas de mémoire graphique) :
+  // toucher un bouton de pièce ne fait plus attendre le réseau. Tout départ les interrompt, sauf la pièce visée.
+  async function piecesDavance(n, job) {
+    if (navigator.connection?.saveData) return;
+    await new Promise((r) => setTimeout(r, 500));
+    try { await hdNet?.p; } catch {}
+    const app = n.id.startsWith('a_'), dist = (m) => Math.hypot(m.x - n.x, m.y - n.y);
+    const buts = [...new Set([...new Set(nodes.filter((m) => m.id.startsWith('a_') === app).map((m) => m.room))].map(nodeForRoom))].filter(Boolean).sort((a, b) => dist(a) - dist(b));
+    for (const m of buts) {
+      if (job !== preJob || !live || busy || cur !== n) return;   // pendant un passage, rien : la série repart à l'arrivée, après la vue nette
+      if (!m.tex && !m.ready) try { await fichiers(m).p; } catch { if (job === preJob) return; }   // réseau coupé : on réessaiera à la prochaine arrivée
+    }
   }
 
   // ---------- interactions
@@ -622,7 +697,10 @@
   const has = (id) => !!(ROOM_SPOT[id] || nodes.some((n) => n.room === id));
   async function open(roomId, opts = {}) {
     const n = opts.node ? nodes.find((m) => m.id === opts.node) : nodeForRoom(roomId);
+    const job = ++entree;
+    priorite([n]);
     await load(n);
+    if (job !== entree) return;   // ressorti entre-temps : la visite ne se rallume pas derrière la maquette
     cur = n; nxt = null; mix = 0; pos = [...n.p];
     yaw = ty = (opts.yaw ?? bestYaw(n)) * D2R; pitch = tp = (opts.pitch ?? n.pitch0 ?? (-10)) * D2R; vy = vp = 0;   // pitch0 : cadrage de la photo du promoteur (17/12) ; appartement : pièces petites, les pas verts proches doivent rester à l'écran
     tf = baseFov(); fov = opts.fov ?? (reduce ? tf : tf * 0.8);  // opts.fov : reprendre exactement le cadre d'un clip vidéo
@@ -630,22 +708,21 @@
     preloadAround(n); sharpen(n);
   }
   // à appeler un peu avant d'entrer (pendant le film de la porte) : la version fine est déjà téléchargée à l'arrivée
-  let hdRun = null, hdLater = null;   // version fine en cours de téléchargement d'avance (cède la place au film, reprend après)
+  let hdLater = null;   // version fine demandée d'avance puis suspendue (cède la place au film, reprend après)
+  let entree = 0;       // numéro d'entrée dans la visite : ressortir pendant le téléchargement annule cette entrée
   function warm(roomId) {
     const n = nodeForRoom(roomId);
-    if (!n) return;
+    if (!n || live) return;   // déjà dans la visite : la marche gère elle-même ses images
     load(n).catch(() => {});
-    if (HDSUF && HDOK(n) && !window.SKY_SLOW) warmHd(n.id);   // réseau lent : la HD viendra dans la pièce
+    if (HDSUF && HDOK(n) && !window.SKY_SLOW) hdBlob(n.id).catch(() => {});   // réseau lent : la HD viendra dans la pièce
   }
-  function warmHd(id) {
-    const stop = window.AbortController ? new AbortController() : null, run = { id, stop }; hdRun = run;
-    fetch(BASE + id + HDSUF + '.jpg', stop ? { signal: stop.signal } : {}).then((r) => r.blob()).catch(() => {}).then(() => { if (hdRun === run) hdRun = null; });
-  }
-  function pauseWarm() { if (hdRun?.stop) { hdLater = hdRun.id; hdRun.stop.abort(); } }
-  function resumeWarm() { const id = hdLater; hdLater = null; if (id) warmHd(id); }
+  function pauseWarm() { if (!live && hdNet?.stop && !hdNet.fini) { hdLater = hdNet.id; hdStop(); } }
+  function resumeWarm() { const id = hdLater; hdLater = null; if (id && !live) hdBlob(id).catch(() => {}); }
   // 22/12 : en sortant, on rend la mémoire graphique (vue 8K + vues voisines) avant que la tour revienne,
   // sinon les téléphones à peu de mémoire saccadent et pixellisent au retour à la tour
   function stop() {
+    entree++;
+    if (live) { priorite([]); wantRoom = null; for (const n of nodes) if (!n.stop) n.fic = null; }   // on sort : plus aucun téléchargement de la marche
     live = false; cv.classList.remove('on'); hover = null;
     hdJob++; if (hd && !lost) gl.deleteTexture(hd.tex); hd = null;
     if (!lost) for (const n of nodes) if (n.tex && n !== cur) { gl.deleteTexture(n.tex); gl.deleteBuffer(n.vbo); n.tex = n.vbo = null; n.dm = null; n.ready = null; }
@@ -673,7 +750,10 @@
   async function walkPath(path, endYaw = null) {
     if (busy || path.length < 2) return;
     busy = true; hover = null; cv.classList.add('moving'); tp = -10 * D2R;
-    try { await Promise.all(path.map((n) => load(n))); } catch { busy = false; cv.classList.remove('moving'); return; }
+    priorite(path);
+    try { await Promise.all(path.map((n) => load(n))); } catch { return renonce(); }
+    if (!live) return renonce();
+    preloadAround(path[path.length - 1]);
     const segL = [], acc = [0];
     for (let i = 1; i < path.length; i++) { segL.push(Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y)); acc.push(acc[i - 1] + segL[i - 1]); }
     const Ltot = acc[acc.length - 1];
@@ -717,13 +797,16 @@
     walking = false;
     busy = false; cv.classList.remove('moving'); dirty = true;
     if (wantRoom) { const r = wantRoom; wantRoom = null; setTimeout(() => goRoom(r), 0); }
-    onArrive?.(cur);
+    if (live) onArrive?.(cur);   // sorti en plein pas : la barre des pièces ne revient pas sur la maquette
     trim(cur); preloadAround(cur); sharpen(cur);
   }
   async function jumpTo(n, endYaw) {
     if (busy || !n || n === cur || !cur) return;
     busy = true; hover = null; cv.classList.add('moving');
-    try { await load(n); } catch { busy = false; cv.classList.remove('moving'); return; }
+    priorite([n]);
+    try { await load(n); } catch { return renonce(); }
+    if (!live) return renonce();
+    preloadAround(n);
     const a = cur;
     // on avance (zoom optique) pendant que la pièce d'arrivée apparaît en fondu, et le regard pivote déjà vers le
     // meilleur plan de cette pièce : on n'arrive jamais face à un mur (rotation = image exacte, rien ne se déforme)
@@ -733,8 +816,9 @@
     // la caméra s'arrête toujours sur le plus beau plan de la pièce (immobilier : on présente l'appartement)
     if (endYaw == null) endYaw = bestYaw(n);
     if (endYaw != null) { ty = near(endYaw * D2R); lvl(n); }
-    // durée selon la distance : un pas de marche calme, jamais « poussé » loin d'un coup
-    const T = reduce ? 1 : Math.min(2600, 1500 + 260 * Math.hypot(n.x - a.x, n.y - a.y)), t0 = performance.now();
+    // durée selon la distance ; 29/12 (Ridel : « ça traîne, 2 à 3 secondes ») : 0,8 à 1,3 s au lieu de 1,5 à 2,6 s
+    // (grand demi-tour : un peu plus, pour que la pièce n'apparaisse pas avant que le regard soit en place)
+    const T = reduce ? 1 : Math.max(Math.min(1300, 800 + 120 * Math.hypot(n.x - a.x, n.y - a.y)), 500 + 7 * Math.abs(ty - yaw) / D2R), t0 = performance.now();
     jump = { a, b: n, e: 0 }; nxt = n;
     await new Promise((res) => {
       const step = (now) => {
@@ -748,7 +832,7 @@
     if (endYaw != null) { ty = near(endYaw * D2R); settleUntil = performance.now() + 2600; }   // fin du pivot, en douceur
     busy = false; cv.classList.remove('moving'); dirty = true;
     if (wantRoom) { const r = wantRoom; wantRoom = null; setTimeout(() => goRoom(r), 0); }
-    onArrive?.(cur);
+    if (live) onArrive?.(cur);   // sorti en plein pas : la barre des pièces ne revient pas sur la maquette
     trim(cur); preloadAround(cur); sharpen(cur);
   }
   async function goRoom(roomId) {

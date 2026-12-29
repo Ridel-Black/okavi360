@@ -720,6 +720,9 @@ body, button, input { font-variant-numeric: lining-nums; font-feature-settings: 
 .deep-load.on { opacity: 1; transition: opacity .4s ease .5s; }
 .deep-load i { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,.14); border-top-color: rgba(211,160,132,.95); animation: filmSpin .9s linear infinite; }
 #towerLayer img[data-src]:not([src]) { visibility: hidden; }
+/* même vue de la tour gardée dessous (Chrome sur téléphone, voir app.js) : jamais de carreau vide au retour à la tour */
+.tour-fond { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+[data-mode="day"] .tour-fond, [data-side="b"] .tour-fond, #towerSpin[class*="-"] ~ .tour-fond { visibility: hidden; }
 /* fondu entre deux pièces : photo de la vue de départ, qui s'avance en s'effaçant */
 .room-snap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; transform-origin: 50% 50%; will-change: opacity, transform; }
 

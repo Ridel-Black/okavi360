@@ -126,7 +126,7 @@
   // galerie « Photos du promoteur » ouverte : la photo 360 derrière ne tourne plus et ne se redessine plus
   let promoOpen = false;
   document.addEventListener('skypromo', (e) => { promoOpen = !!(e.detail && e.detail.open); });
-  const setView = (v) => { state.view = v; app.dataset.view = v; syncHash(); syncCaps(); };
+  const setView = (v) => { state.view = v; app.dataset.view = v; syncHash(); syncCaps(); reseauVisite(v); };
   // Capsule active du menu : Résidences, Club-house ou Espaces communs
   function syncCaps() {
     const r = state.tour === 'com' && (state.view === 'room' || state.view === 'enter-room') ? (['sport', 'sauna'].includes(state.room?.id) ? 'club' : 'commons') : 'home';
@@ -673,23 +673,49 @@
     } catch (e) {}
   }
   const blobs = new Map();
-  const warmDone = new Set(), warmRun = new Map();
+  const warmDone = new Set(), warmRun = new Map();                        // warmRun : en route (src → { stop, go })
+  const warmLater = new Map(), warmHold = new Set(), warmWait = [];       // suspendus (src → relance), raisons de la pause, suites en attente
   const warm = (src) => {
     if (!src || reduce) return null;
-    if (!blobs.has(src)) {
-      const stop = window.AbortController ? new AbortController() : null; warmRun.set(src, stop);
-      blobs.set(src, fetch(src, stop ? { signal: stop.signal } : {}).then((r) => r.blob()).then((b) => { warmRun.delete(src); warmDone.add(src); return URL.createObjectURL(b); })
-        .catch(() => { if (warmRun.get(src) === stop) warmRun.delete(src); if (stop?.signal.aborted) blobs.delete(src); return src; }));
-    }
+    // une vidéo suspendue reste simplement « en attente » : la même promesse se termine après la reprise (elle ne rend plus
+    // l'adresse du fichier, que le lecteur vidéo se remettait à télécharger aussitôt)
+    if (!blobs.has(src)) blobs.set(src, new Promise((res) => {
+      const go = () => {
+        warmLater.delete(src);
+        if (warmDone.has(src) || warmRun.has(src)) return;
+        const stop = window.AbortController ? new AbortController() : null, run = { stop, go }; warmRun.set(src, run);
+        fetch(src, stop ? { signal: stop.signal } : {}).then((r) => r.blob()).then((b) => { warmDone.add(src); return URL.createObjectURL(b); }, () => src)
+          .then((u) => { if (warmRun.get(src) === run) warmRun.delete(src); if (warmDone.has(src) || !stop?.signal.aborted) res(u); });
+      };
+      if (warmHold.size) warmLater.set(src, go); else go();
+    }));
     return blobs.get(src);
   };
   // 28/12 : pendant le film, tout le débit est pour lui : les téléchargements d'avance s'arrêtent et reprennent à la fermeture
-  const warmLater = new Set();
-  const pauseWarm = () => { for (const [src, stop] of [...warmRun]) if (stop) { warmLater.add(src); stop.abort(); } window.SkyWalk?.pauseWarm?.(); };
-  const resumeWarm = () => { const l = [...warmLater]; warmLater.clear(); l.forEach((src) => warm(src)); window.SkyWalk?.resumeWarm?.(); };
+  // (« qui » : le film ou la visite ; on ne reprend que lorsque plus personne n'a besoin du réseau)
+  const pauseWarm = (qui) => {
+    warmHold.add(qui);
+    for (const [src, run] of [...warmRun]) if (run.stop) { warmRun.delete(src); warmLater.set(src, run.go); run.stop.abort(); }
+    if (qui === 'film') window.SkyWalk?.pauseWarm?.();
+  };
+  const resumeWarm = (qui) => {
+    warmHold.delete(qui);
+    if (qui === 'film') window.SkyWalk?.resumeWarm?.();
+    if (warmHold.size) return;
+    [...warmLater.values()].forEach((go) => go()); warmWait.splice(0).forEach((f) => f());
+  };
+  const horsVisite = () => new Promise((r) => (warmHold.size ? warmWait.push(r) : r()));
+  // 28/12 : dans l'appartement, le réseau est aux vues 360 : les vidéos (porte, seuil, étage) et la tour encore en route
+  // s'arrêtent en entrant et reprennent en sortant (sinon le premier pas attendait jusqu'à 18 s derrière elles)
+  let enVisite = false;
+  function reseauVisite(v) {
+    const on = v === 'enter-room' || v === 'room';
+    if (on) { pauseWarm('visite'); pauseTower(); } else if (enVisite) { resumeWarm('visite'); resumeTower(); }
+    enVisite = on;
+  }
   // vidéo de passage pas encore téléchargée : on l'attend un court instant, sinon on passe par un fondu (jamais
   // d'écran figé pendant qu'une vidéo se télécharge sur un réseau lent)
-  const clipUrl = async (src, ms = 1500) => (warmDone.has(src) ? warm(src) : Promise.race([warm(src), wait(ms).then(() => null)]));
+  const clipUrl = async (src, ms = 1500) => (warm(src), warmLater.get(src)?.(), warmDone.has(src) ? warm(src) : Promise.race([warm(src), wait(ms).then(() => null)]));
   // iPhone : Safari peut ne jamais dire qu'une vidéo est prête, ou la mettre en pause (appli changée, mode économie
   // d'énergie). On n'attend donc jamais une vidéo indéfiniment : la visite continue sans elle.
   const canPlay = (v, ms = 6000) => new Promise((res, rej) => {
@@ -915,6 +941,7 @@
     if (armed?.src === src) return armed.p;
     const p = (async () => {
       const url = await warm(src);
+      if (armed?.src !== src) return false;   // arrivée après coup (suspendue entre-temps) : ne pas remplacer la vidéo en cours
       clip.src = url;
       await new Promise((res, rej) => { clip.oncanplaythrough = res; clip.onerror = rej; clip.preload = 'auto'; clip.load(); });
       clip.currentTime = 0;
@@ -1632,7 +1659,7 @@
     if (c.poster) filmVid.poster = tier >= 3 ? c.poster.replace('.jpg', '_360.jpg') : c.poster;   // image d'attente au poids du film
     // réseau lent : le film prend tout le débit, la tour (pas encore utile) reprendra son téléchargement à la fermeture
     if (tier >= 2) pauseTower();
-    pauseWarm();
+    pauseWarm('film');
     setFilmSrc(tier);
     try { filmVid.currentTime = 0; } catch {}
     film.classList.add('on', 'loading'); film.setAttribute('aria-hidden', 'false'); filmWake();
@@ -1643,7 +1670,7 @@
     filmVid.pause(); clearTimeout(filmIdle); clearTimeout(filmStall); film.classList.remove('on', 'idle', 'loading'); film.setAttribute('aria-hidden', 'true');
     // on arrête le téléchargement : le réseau reste libre pour la visite
     filmVid.removeAttribute('src'); filmVid.dataset.src = ''; filmVid.load();
-    resumeTower(); resumeWarm();
+    resumeTower(); resumeWarm('film');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     return true;
   }
@@ -1682,6 +1709,7 @@
     if (slowNet && !doorInP) return Promise.resolve(false); // connexion lente : pas de vidéo de seuil, on entre en fondu
     return doorInP || (doorInP = (async () => {
       const url = await warm(src);
+      if (doorInSrc !== src) return false;   // on est passé entre-temps devant une porte qui a un autre clip
       if (doorIn.dataset.src !== url) {
         doorIn.src = url; doorIn.dataset.src = url;
         await new Promise((res, rej) => { doorIn.oncanplaythrough = res; doorIn.onerror = rej; doorIn.load(); });
@@ -1697,7 +1725,8 @@
     const ch = APTS[k];
     state.busy = true; state.apt = k; RLIST = roomsFor(typeOf(state.floor, k)); try { filmBtn(); } catch {}
     const num = aptNo(state.floor, k);
-    preload(imgFor(RLIST[0], 0)); SFX.load(DOOR_SND); SFX.load(CLICK_SND); armDoorIn();
+    if (!walk?.has(RLIST[0].id)) preload(imgFor(RLIST[0], 0));   // pièce en marche 3D : cette ancienne image ne sert pas
+    SFX.load(DOOR_SND); SFX.load(CLICK_SND); armDoorIn();
     loaded(AP.img, aptImgOf(state.floor)).catch?.(() => {}); // la maquette doit être prête pour « Retour à la maquette »
     const fromFloor = state.view === 'floor' && floorDot(k) && !reduce;
     panelOff(); dotsOff(FL); fillDoorInfo();
@@ -2037,6 +2066,37 @@
     if (!towerPaused) return; towerPaused = false;
     document.querySelectorAll('#towerLayer img[data-src]').forEach((i) => { if (!i.getAttribute('src')) { i.fetchPriority = i.id === 'wideNight' ? 'low' : 'high'; i.src = i.dataset.src; } });
   }
+  // 28/12 (retour à la tour, téléphone à peu de mémoire) : pendant le dézoom, la carte graphique tient en même temps
+  // l'ancienne et la nouvelle taille de la tour ; si la place manque, Chrome Android laisse des carreaux vides et on voyait
+  // le fond uni à travers. Même remède que pour les maquettes : la même vue est gardée dessous dans un canvas (jamais
+  // découpé en carreaux). Il ne couvre que la zone où le paysage est opaque : invisible dès que les carreaux sont là.
+  // Chrome sur téléphone seulement (deviceMemory n'existe pas dans Safari : rien ne change sur iPhone ni sur ordinateur).
+  if (SMALL && navigator.deviceMemory) (() => {
+    const cv = document.createElement('canvas'), W = 1200, H = 1714, imgs = [$('#towerNight'), $('#wideNight')];
+    let fait = false;
+    const peindre = async () => {
+      if (fait || !imgs.every((i) => i.complete && i.naturalWidth)) return;
+      fait = true;
+      const [t, p] = await Promise.all(imgs.map((i) => (window.createImageBitmap ? createImageBitmap(i).catch(() => i) : i)));
+      cv.width = W; cv.height = H; cv.className = 'tour-fond'; cv.setAttribute('aria-hidden', 'true');
+      const c = cv.getContext('2d');
+      const masque = (x, y, pts) => {
+        const g = c.createLinearGradient(0, 0, x, y); pts.forEach(([k, a]) => g.addColorStop(k, `rgba(0,0,0,${a})`));
+        c.globalCompositeOperation = 'destination-in'; c.fillStyle = g; c.fillRect(0, 0, W, H);
+      };
+      // mêmes fondus et même calage que #towerSpin et #wideNight dans style.css
+      c.drawImage(t, 0, 0, W, H);
+      masque(W, 0, [[0.037, 0], [0.125, 0.5], [0.214, 1], [0.825, 1], [0.897, 0.5], [0.969, 0]]);
+      masque(0, H, [[0, 0], [0.02, 1], [0.96, 1], [1, 0]]);
+      c.globalCompositeOperation = 'destination-over';
+      c.drawImage(p, -0.75502 * W, -0.00587 * H, 2.5354 * W, 1.0021 * H);
+      masque(0, H, [[0.035, 0], [0.04, 1], [0.94, 1], [0.945, 0]]);
+      t.close?.(); p.close?.();
+      towerPlane.append(cv);
+    };
+    const plusTard = () => (window.requestIdleCallback ? requestIdleCallback(peindre, { timeout: 2000 }) : peindre());
+    imgs.forEach((i) => i.addEventListener('load', plusTard)); plusTard();
+  })();
   buildBands(); if (!DEEP) setOffImage(SIDES.a.off);
   relayout();
   $('#cta').href = waLink('Bonjour, je souhaite une visite privée de SKY 180.');
@@ -2091,14 +2151,14 @@
   addEventListener('load', () => setTimeout(() => {
     preload('assets/floor.jpg');
     // façade opposée : plus de bouton pour tourner la tour (à remettre avec les vraies photos) -> on ne la télécharge plus
-    if (!SMALL) arrived.then(() => { // grand écran : on passe en pleine définition sans à-coup, pour des zooms nets
+    if (!SMALL) arrived.then(horsVisite).then(() => { // grand écran : on passe en pleine définition sans à-coup, pour des zooms nets
       const a = SIDES[state.side];
       loadImg(a.night).then(() => {
         hiRes = true;
         $('#towerDay').src = $('#towerNight').src = SIDES[state.side].night;
         // puis la même tour en 8K (5376 x 7680), même image, même cadrage : bascule invisible
         const T8 = 'assets/tower_dusk_8k.jpg';
-        return loadImg(T8).then((i) => {
+        return horsVisite().then(() => loadImg(T8)).then((i) => {
           if (!i.naturalWidth) return;
           SIDES.a.night = T8;
           if (state.side === 'a') $('#towerDay').src = $('#towerNight').src = T8;
@@ -2106,7 +2166,7 @@
       }).then(() => {
         // paysage autour de la tour en 8K (7680 px), même cadrage que l'image de base
         const W8 = 'assets/wide_dusk_8k.jpg';
-        return loadImg(W8).then((i) => { if (i.naturalWidth) $('#wideNight').src = W8; });
+        return horsVisite().then(() => loadImg(W8)).then((i) => { if (i.naturalWidth) $('#wideNight').src = W8; });
       });
     });
   }, 1500));
